@@ -2,33 +2,93 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <title>DWARF Control</title>
+    <title>Dwarf Desktop</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <h1>DWARF Control</h1>
+    <div class="app">
+      <aside class="sidebar">
+        <section class="panel connect-panel">
+          <h1>Dwarf Desktop</h1>
+          <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
+          <div class="btn-row">
+            <button id="connect">Verbinden</button>
+            <button id="disconnect">Trennen</button>
+          </div>
+          <p id="status" class="status">Nicht verbunden</p>
+          <button id="live-toggle" class="live-btn">Live starten</button>
+          <p id="live-status" class="muted">Kein Livebild</p>
+        </section>
 
-    <section>
-      <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
-      <button id="connect">Verbinden</button>
-      <button id="disconnect">Trennen</button>
-    </section>
+        <section class="panel settings-panel">
+          <h2>Einstellungen</h2>
+          <div class="btn-row cam-tabs" role="group" aria-label="Kamera">
+            <button type="button" data-cam-target="tele" class="cam-tab active">Tele</button>
+            <button type="button" data-cam-target="wide" class="cam-tab">Weit</button>
+          </div>
 
-    <p id="status">Nicht verbunden</p>
+          <label class="setting-row toggle-row">
+            <span>Auto-Parameter</span>
+            <input id="auto-params" type="checkbox" checked />
+          </label>
 
-    <section>
-      <button id="photo">Foto</button>
-      <button id="focus">Autofokus</button>
-    </section>
+          <label class="setting-row">
+            <span>Filter</span>
+            <select id="filter" aria-label="Filter">
+              <option value="0">VIS</option>
+              <option value="1">ASTRO</option>
+              <option value="2">DUO</option>
+            </select>
+          </label>
 
-    <section class="pad">
-      <button data-angle="90" class="up">▲</button>
-      <button data-angle="180" class="left">◀</button>
-      <button data-angle="0" class="right">▶</button>
-      <button data-angle="270" class="down">▼</button>
-    </section>
+          <label class="setting-row">
+            <span>Belichtung <em id="exp-val">5</em></span>
+            <input id="exposure" type="range" min="0" max="20" value="5" />
+          </label>
 
-    <p id="message" role="alert"></p>
+          <label class="setting-row">
+            <span>Gain <em id="gain-val">0</em></span>
+            <input id="gain" type="range" min="0" max="80" value="0" />
+          </label>
+
+          <p class="muted settings-hint">Filter nur Tele · Werte am Gerät prüfen</p>
+        </section>
+
+        <section class="panel control-panel">
+          <div class="btn-row">
+            <button id="photo">Foto</button>
+            <button id="focus">Autofokus</button>
+          </div>
+          <div class="pad" aria-label="Bewegung">
+            <button data-angle="90" class="up" aria-label="Hoch">▲</button>
+            <button data-angle="180" class="left" aria-label="Links">◀</button>
+            <button id="stop-move" class="stop" aria-label="Stopp">■</button>
+            <button data-angle="0" class="right" aria-label="Rechts">▶</button>
+            <button data-angle="270" class="down" aria-label="Runter">▼</button>
+          </div>
+          <p id="message" role="alert"></p>
+        </section>
+      </aside>
+
+      <main class="feeds">
+        <div class="feed-row">
+          <figure class="feed" data-cam="tele">
+            <figcaption>TELE</figcaption>
+            <video id="video-tele" playsinline muted autoplay></video>
+          </figure>
+          <figure class="feed" data-cam="wide">
+            <figcaption>WW</figcaption>
+            <video id="video-wide" playsinline muted autoplay></video>
+          </figure>
+        </div>
+        <figure class="feed feed-stack" data-cam="stack">
+          <figcaption>STACK</figcaption>
+          <img id="stack-image" alt="" />
+          <p id="stack-meta" class="stack-meta">Noch kein Stack-Vorschaubild</p>
+        </figure>
+      </main>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

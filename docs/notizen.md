@@ -37,8 +37,14 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Akkustand blieb beim Test leer
 - MSI noch nicht gebaut (Tauri braucht dafür das WiX-Werkzeug)
 
+## Livebild (Stand 04.12.2026)
+- Rust-Proxy: RTSP H.265 → `http://127.0.0.1:47829/tele|wide` (Vorlage dwarflab-viewer, MIT)
+- Frontend: jmuxer + MSE; Stacker: `stacked_thumbnail.jpg` per Rust-HTTP
+- Neue Abhängigkeit: `jmuxer` (fMP4-Mux für H.265 in der Webview)
+- Akkustand: Feld heißt `percentage` (nicht `level`)
+
 ## Noch offen
-- Livebild (RTSP/H.265, Vorlage: dwarflab-viewer)
-- GoTo, Kalibrierung, Live-Stacking
+- Livebild und Stacker am Gerät verifizieren; ggf. Software-H.265-Fallback
+- GoTo, Kalibrierung, Live-Stacking starten/stoppen
 - WLAN-Einrichtung per Bluetooth
 - Installer: MSI (Windows), DMG (Mac)

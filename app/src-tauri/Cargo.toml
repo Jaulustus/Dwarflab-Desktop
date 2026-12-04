@@ -8,3 +8,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+# Nur Klartext-HTTP zum Gerät nötig -> kein TLS, schlanker Build.
+reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
+base64 = "0.22"
+# RTSP/HTTP-Proxy läuft bewusst mit std-Threads/Sockets (kein tokio/hyper nötig).

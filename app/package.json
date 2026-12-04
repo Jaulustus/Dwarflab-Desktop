@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Inoffizielle Desktop-App zur Steuerung des DWARF 3",
+  "description": "Dwarf Desktop — inoffizielle Desktop-App zur Steuerung des DWARF 3",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
@@ -14,10 +14,12 @@
   },
   "dependencies": {
     "@alikh/dwarflab-sdk": "^0.1.1",
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "jmuxer": "^2.1.4"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
+    "@types/jmuxer": "^2.0.7",
     "@types/node": "^22.10.0",
     "typescript": "^5.7.0",
     "vite": "^7.0.0"
