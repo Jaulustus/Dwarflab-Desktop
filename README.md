@@ -1,103 +1,105 @@
-# Dwarf Desktop
+﻿# Dwarf Desktop
+
+**Languages:** [English](README.md) · [Deutsch](README.de.md)
 
 <p align="center">
   <img src="app/src-tauri/icons/128x128.png" alt="Dwarf Desktop" width="96" />
 </p>
 
 <p align="center">
-  <strong>Inoffizielle Desktop-App für Windows &amp; macOS</strong><br />
-  Steuere dein <a href="https://dwarflab.com/">DWARFLAB DWARF&nbsp;3</a> Smart-Teleskop direkt vom Rechner —
-  Livebild, Kamera, Astro-Workflows.
+  <strong>Unofficial desktop app for Windows &amp; macOS</strong><br />
+  Control your <a href="https://dwarflab.com/">DWARFLAB DWARF&nbsp;3</a> smart telescope from your computer —
+  live view, camera, atlas/astro, file transfer.
 </p>
 
 <p align="center">
   <a href="#features">Features</a> ·
-  <a href="#technik">Technik</a> ·
-  <a href="#schnellstart">Schnellstart</a> ·
+  <a href="#stack">Stack</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#roadmap">Roadmap</a> ·
-  <a href="#lizenz">Lizenz</a>
+  <a href="#license">License</a>
 </p>
 
 <p align="center">
-  <img alt="Lizenz" src="https://img.shields.io/badge/license-MIT-0B6E4F?style=flat-square" />
-  <img alt="Plattform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-1B1F24?style=flat-square" />
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-0B6E4F?style=flat-square" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-1B1F24?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/Tauri%202-Rust%20%2B%20TypeScript-5B9FD4?style=flat-square" />
-  <img alt="Gerät" src="https://img.shields.io/badge/DWARF%203-inoffiziell-C45C26?style=flat-square" />
+  <img alt="Device" src="https://img.shields.io/badge/DWARF%203-unofficial-C45C26?style=flat-square" />
 </p>
 
 ---
 
-> **Kein offizielles DWARFLAB-Produkt.**  
-> Wir bauen eine Community-Desktop-Steuerung auf Basis der offenen Community-SDK  
+> **Not an official DWARFLAB product.**  
+> Community desktop control built on the open SDK  
 > [`@alikh/dwarflab-sdk`](https://github.com/alikh31/dwarflab-sdk) (MIT).  
-> Firmware-Updates, Werkseinstellungen und destruktive Geräteaktionen bleiben bewusst gesperrt bzw. brauchen klare Bestätigung.
+> Firmware updates, factory resets, and destructive device actions stay blocked or require explicit confirmation.
 
 ---
 
-## Warum Desktop?
+## Why desktop?
 
-Handy ist super unterwegs — am Schreibtisch will man aber:
+- **Large live view** (tele, wide, stack preview)
+- **Keyboard & mouse** for fine control
+- **Multitask** with Stellarium, logs, downloads
+- **One app** for Windows and macOS
 
-- **großes Livebild** (Tele, Weitwinkel, Stack-Vorschau)
-- **Tastatur & Maus** für Feinjustierung
-- **nebenbei** Stellarium, Logs, Downloads laufen lassen
-- **eine App**, die Windows und später macOS ernst nimmt
-
-Deshalb: **Tauri 2** — schlanke native Hülle, Rust dort wo die Webview nicht reicht (RTSP, später Bluetooth), TypeScript für die Oberfläche.
+**Tauri 2** — slim native shell, Rust where the webview falls short (RTSP, transfer, later Bluetooth), TypeScript for the UI.
 
 ---
 
 ## Features
 
-### Bereits nutzbar
-| Bereich | Status |
+### Available now
+| Area | Status |
 |---|---|
-| Verbinden / Trennen (WebSocket :9900) | ✅ |
-| Temperatur & Akkustand (wenn das Gerät meldet) | ✅ |
-| Foto (Tele), Autofokus | ✅ (am Gerät nochmals prüfen) |
-| Bewegen per Pfeiltasten (sicheres Stopp) | ✅ |
-| Live Tele / Weitwinkel (RTSP → Rust-Proxy → Webview) | 🚧 |
-| Stacker-Cam (`stacked_thumbnail.jpg`) | 🚧 |
+| Connect / disconnect (WebSocket :9900) | ✅ |
+| Temperature & battery | ✅ |
+| Photo (tele), auto & manual focus | ✅ |
+| Move with arrow keys (safe stop) | ✅ |
+| Live tele / wide (RTSP → Rust proxy) | ✅ (needs H.265 / HEVC codec) |
+| Stack preview | ✅ |
+| Camera: exposure, gain, filter | ✅ |
+| Atlas: location (map/PC GPS), calibration, GoTo, live stacking | ✅ |
+| Transfer (HTTP `/DWARF3/`, FileZilla-style) | ✅ |
+| Settings: appearance, language (EN/DE), device log | ✅ |
 
-### Geplant (an der offiziellen App orientiert)
-- Kameraparameter: Belichtung, Gain, Filter, manueller Fokus  
-- Astro: Standort, Kalibrierung, GoTo, Live-Stacking mit Fortschritt  
-- Album: Bilder & FITS vom Gerät laden  
-- Gerät im Netz finden, WLAN per Bluetooth einrichten  
-- Installer: **MSI** (Windows), **DMG** (macOS)
+### Planned
+- Network discovery, Wi‑Fi setup via Bluetooth  
+- Installers: **MSI** (Windows), **DMG** (macOS)  
+- Software H.265 fallback if no system decoder
 
 ---
 
-## Technik
+## Stack
 
 ```
-Dwarflab-Desktop/
-├── app/                 ← hier wird entwickelt (Tauri 2)
-│   ├── src/             TypeScript UI + dwarf.ts (einzige SDK-Stelle)
-│   └── src-tauri/       Rust: RTSP-Proxy, Stack-Thumbnail, später BLE
-├── docs/                Notizen, Prompt
-└── app-electron/        alter Stand — nicht weiterentwickeln
+Dwarflab/
+├── app/                 ← development (Tauri 2)
+│   ├── src/             TypeScript UI + dwarf.ts (only SDK boundary)
+│   └── src-tauri/       Rust: RTSP proxy, transfer, stack thumbnail
+├── docs/                notes, prompt
+└── app-electron/        legacy — do not extend
 ```
 
-| Schicht | Rolle |
+| Layer | Role |
 |---|---|
-| **TypeScript / Vite** | UI, SDK-WebSocket in der Webview |
-| **Rust** | RTSP/H.265-Proxy, HTTP zum Gerät, Bluetooth (geplant) |
-| **SDK** | `@alikh/dwarflab-sdk` — Protobuf auf Port **9900** |
-| **Gerät** | HTTP API Port **8082**, RTSP Port **554** (`ch0` Tele, `ch1` Wide) |
+| **TypeScript / Vite** | UI, SDK WebSocket in the webview |
+| **Rust** | RTSP/H.265 proxy, HTTP transfer, Bluetooth (planned) |
+| **SDK** | `@alikh/dwarflab-sdk` — Protobuf port **9900** |
+| **Device** | HTTP **8082**, files under `/DWARF3/`, RTSP **554** (`ch0` tele, `ch1` wide) |
 
-**Joystick-Winkel** (wie im Community-Viewer): `0` = rechts, `90` = oben.
+**Joystick:** `0` = right, `90` = up (community viewer convention).
+
+**Live view on Windows:** often requires [HEVC Video Extensions](https://apps.microsoft.com/detail/9nmzlz57r3t7) from the Microsoft Store.
 
 ---
 
-## Schnellstart
+## Quick start
 
-### Voraussetzungen
+### Requirements
 - Node.js 20+
 - Rust (stable)
-- DWARF 3 im selben Netz  
-  - Heimnetz: z. B. `192.168.x.x`  
-  - DWARF-eigenes WLAN: `192.168.88.1`
+- DWARF 3 on the same network (`192.168.x.x` or DWARF Wi‑Fi `192.168.88.1`)
 
 ```bash
 cd app
@@ -106,56 +108,56 @@ npm run typecheck
 npm run dev
 ```
 
-Build / Installer:
+Build / installer:
 
 ```bash
 cd app
 npm run build
 ```
 
-Windows-Installer: **MSI** (WiX nötig). macOS-DMG: auf einem Mac bauen.
+Windows: **MSI** (needs WiX). macOS DMG: build on a Mac.
 
 ---
 
 ## Roadmap
 
 ```text
-[1] Basissteuerung + Status          ████████░░  weitgehend
-[2] Live Tele / Wide / Stacker       ██████░░░░  in Arbeit
-[3] Kameraparameter                  ██░░░░░░░░
-[4] Astro (GoTo, Kalibrierung, Stack)█░░░░░░░░░
-[5] Album / Download                 ░░░░░░░░░░
-[6] Discovery + Bluetooth-WLAN       ░░░░░░░░░░
-[7] MSI + DMG + Lizenztexte          ░░░░░░░░░░
+[1] Basic control + status            ████████░░  mostly done
+[2] Live tele / wide / stacker        ████████░░  mostly done
+[3] Camera parameters                 ████████░░  mostly done
+[4] Astro (location, GoTo, stack)     ███████░░░  mostly done
+[5] Transfer / album                  ███████░░░  mostly done
+[6] Discovery + Bluetooth Wi‑Fi       ░░░░░░░░░░
+[7] MSI + DMG + license texts         ░░░░░░░░░░
 ```
 
-Kleine Schritte, nach jedem Schritt: `npm run typecheck` und App starten. Motorbefehle immer mit sicherem Stopp.
+Small steps · `npm run typecheck` · motor commands always with a safe stop.
 
 ---
 
-## Sicherheit & Fair Play
+## Safety & fair play
 
-- Keine Werkseinstellungen, Firmware-Updates oder SD-Löschungen ohne ausdrückliche Bestätigung  
-- Kein Code aus GPL-Projekten (`dwarfAlp`) oder ungeklärten Lizenzen  
-- Erlaubt mit Hinweis: Community-SDK, Viewer, Python-API (MIT) sowie Apache-2.0-Referenzen
-
----
-
-## Mitmachen
-
-Issues und PRs sind willkommen — besonders zu Liveview, Kameraparametern und Astro-Workflows.
-
-1. Fork → Branch → PR  
-2. Nur in `app/` entwickeln  
-3. `npm run typecheck` vor dem PR
+- No factory reset, firmware update, or SD wipe without explicit confirmation  
+- No code from GPL projects (`dwarfAlp`) or unclear licenses  
+- Allowed with attribution: community SDK, viewer, Python API (MIT) and Apache-2.0 references
 
 ---
 
-## Lizenz
+## Contributing
+
+1. Fork → branch → PR  
+2. Develop only under `app/`  
+3. Run `npm run typecheck` before opening a PR  
+
+Issues/PRs welcome — especially live view, astro, and installers.
+
+---
+
+## License
 
 [MIT](./LICENSE) © 2026 Jaulustus
 
-Community-Abhängigkeiten behalten ihre eigenen Lizenzen; beim Weitergeben der App bitte Lizenztexte beilegen.
+Community dependencies keep their own licenses; include license texts when redistributing the app.
 
 ---
 

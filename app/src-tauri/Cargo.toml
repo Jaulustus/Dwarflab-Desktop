@@ -12,4 +12,7 @@ serde = { version = "1", features = ["derive"] }
 # Nur Klartext-HTTP zum Gerät nötig -> kein TLS, schlanker Build.
 reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
 base64 = "0.22"
+# Speichern-/Ordner-Dialog für Transfer (native, ohne Extra-Plugin).
+rfd = "0.15"
+dirs = "6"
 # RTSP/HTTP-Proxy läuft bewusst mit std-Threads/Sockets (kein tokio/hyper nötig).

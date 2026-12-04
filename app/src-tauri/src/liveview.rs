@@ -324,10 +324,20 @@ struct Assembler {
     fu: Vec<u8>,
     got_key: bool,
     pending: Vec<u8>,
+    /// VPS/SPS/PPS (NAL 32–34) — Decoder braucht sie vor dem ersten IRAP.
+    param_sets: Vec<u8>,
+    /// War zuvor mindestens ein HTTP-Client verbunden?
+    had_clients: bool,
 }
 
 fn stream_loop(shared: &Shared, stream: &Stream, c: &mut Rtsp) -> Result<(), String> {
-    let mut asm = Assembler { fu: Vec::new(), got_key: false, pending: Vec::new() };
+    let mut asm = Assembler {
+        fu: Vec::new(),
+        got_key: false,
+        pending: Vec::new(),
+        param_sets: Vec::new(),
+        had_clients: false,
+    };
     let mut last_nal = Instant::now();
     let mut last_ka = Instant::now();
 
@@ -367,7 +377,13 @@ fn stream_loop(shared: &Shared, stream: &Stream, c: &mut Rtsp) -> Result<(), Str
             c.buf.drain(..cut);
         }
 
-        if last_nal.elapsed() > STALL {
+        // Ohne Client nicht wegen Stall neu verbinden — RTSP warm halten.
+        let has_clients = stream
+            .clients
+            .lock()
+            .map(|c| !c.is_empty())
+            .unwrap_or(false);
+        if has_clients && last_nal.elapsed() > STALL {
             return Err(format!("Stream hängt (keine NALs seit {} s), Neuverbindung", STALL.as_secs()));
         }
         if last_ka.elapsed() > KEEPALIVE {
@@ -440,14 +456,42 @@ fn parse_rtp(rtp: &[u8], asm: &mut Assembler, stream: &Stream) -> bool {
 
 /// Gate (erst ab IRAP/Param-Set), Batching je Frame, Flush bei Marker-Bit.
 fn on_nal(asm: &mut Assembler, stream: &Stream, nal: &[u8], marker: bool) {
+    if nal.is_empty() {
+        return;
+    }
+    let t = (nal[0] >> 1) & 0x3f;
+
+    // Parameter-Sets immer cachen (auch ohne Client), sonst startet MSE ohne VPS/SPS/PPS schwarz.
+    if (32..=34).contains(&t) {
+        asm.param_sets.extend_from_slice(&START_CODE);
+        asm.param_sets.extend_from_slice(nal);
+        // Param-Sets klein halten (nur letzte Runde behalten, wenn zu groß).
+        if asm.param_sets.len() > 64 * 1024 {
+            asm.param_sets.clear();
+            asm.param_sets.extend_from_slice(&START_CODE);
+            asm.param_sets.extend_from_slice(nal);
+        }
+    }
+
     let mut clients = stream.clients.lock().unwrap();
     if clients.is_empty() {
         asm.got_key = false;
         asm.pending.clear();
+        asm.had_clients = false;
         return;
     }
+
+    // Neuer Client: Param-Sets vor dem nächsten Keyframe mitschicken.
+    if !asm.had_clients {
+        asm.had_clients = true;
+        asm.got_key = false;
+        asm.pending.clear();
+        if !asm.param_sets.is_empty() {
+            asm.pending.extend_from_slice(&asm.param_sets);
+        }
+    }
+
     if !asm.got_key {
-        let t = (nal[0] >> 1) & 0x3f;
         if !((16..=23).contains(&t) || (32..=34).contains(&t)) {
             return;
         }

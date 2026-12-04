@@ -3,10 +3,12 @@
 
 mod liveview;
 mod thumbnail;
+mod transfer;
 
 use liveview::LiveviewState;
 use tauri::State;
 use thumbnail::StackThumb;
+use transfer::DirEntry;
 
 /// Startet HTTP-Proxy + beide RTSP-Streams; gibt den lokalen Port zurück.
 #[tauri::command]
@@ -26,8 +28,49 @@ async fn liveview_port(state: State<'_, LiveviewState>) -> Result<Option<u16>, S
 
 #[tauri::command]
 async fn stack_latest_thumbnail(host: String) -> Result<Option<StackThumb>, String> {
-    // reqwest::blocking darf nicht im async-Kontext laufen → eigener Thread.
     tauri::async_runtime::spawn_blocking(move || thumbnail::latest_thumbnail(&host))
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn transfer_list(host: String, path: String) -> Result<Vec<DirEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || transfer::list_dir(&host, &path))
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn transfer_download(host: String, path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || transfer::download_file(&host, &path))
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn transfer_download_to(host: String, path: String, local_dir: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || transfer::download_to_dir(&host, &path, &local_dir))
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn local_list(path: String) -> Result<Vec<DirEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || transfer::list_local(&path))
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn local_home() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(transfer::local_home)
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn local_pick_dir() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(transfer::pick_local_dir)
         .await
         .map_err(|e| format!("Interner Fehler: {e}"))?
 }
@@ -39,7 +82,13 @@ fn main() {
             liveview_start,
             liveview_stop,
             liveview_port,
-            stack_latest_thumbnail
+            stack_latest_thumbnail,
+            transfer_list,
+            transfer_download,
+            transfer_download_to,
+            local_list,
+            local_home,
+            local_pick_dir
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Start der App");

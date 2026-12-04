@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>Dwarf Desktop</title>
@@ -7,86 +7,300 @@
   </head>
   <body>
     <div class="app">
-      <aside class="sidebar">
-        <section class="panel connect-panel">
-          <h1>Dwarf Desktop</h1>
-          <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
-          <div class="btn-row">
-            <button id="connect">Verbinden</button>
-            <button id="disconnect">Trennen</button>
+      <header class="topbar">
+        <div class="brand">Dwarf Desktop</div>
+        <nav class="tabs" role="tablist" aria-label="Ansichten">
+          <button type="button" role="tab" data-tab="live" class="tab active" aria-selected="true" data-i18n="tab.live">Live</button>
+          <button type="button" role="tab" data-tab="atlas" class="tab" aria-selected="false" data-i18n="tab.atlas">Atlas</button>
+          <button type="button" role="tab" data-tab="transfer" class="tab" aria-selected="false" data-i18n="tab.transfer">Transfer</button>
+          <button type="button" role="tab" data-tab="hilfe" class="tab" aria-selected="false" data-i18n="tab.hilfe">Hilfe</button>
+          <button type="button" role="tab" data-tab="einstellungen" class="tab" aria-selected="false" data-i18n="tab.einstellungen">Einstellungen</button>
+        </nav>
+        <p id="status" class="status top-status" data-i18n="status.disconnected">Not connected</p>
+      </header>
+
+      <section id="view-live" class="view view-live" role="tabpanel">
+        <aside class="sidebar">
+          <section class="panel connect-panel">
+            <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
+            <div class="btn-row connect-toggle">
+              <button id="connect" data-i18n="connect">Connect</button>
+              <button id="disconnect" class="hidden" data-i18n="disconnect" hidden>Disconnect</button>
+            </div>
+            <button id="live-toggle" class="live-btn" data-i18n="live.start">Start live</button>
+            <p id="live-status" class="muted" data-i18n="live.none">No live view</p>
+          </section>
+
+          <section class="panel cam-panel" aria-label="Kamera">
+            <div class="btn-row cam-tabs" role="group" aria-label="Kamera">
+              <button type="button" data-cam-target="tele" class="cam-tab active" data-i18n="cam.tele">Tele</button>
+              <button type="button" data-cam-target="wide" class="cam-tab" data-i18n="cam.wide">Weit</button>
+            </div>
+
+            <label class="setting-row toggle-row">
+              <span data-i18n="auto.params">Auto-Parameter</span>
+              <input id="auto-params" type="checkbox" checked />
+            </label>
+
+            <label class="setting-row">
+              <span data-i18n="filter">Filter</span>
+              <select id="filter" aria-label="Filter">
+                <option value="0">VIS</option>
+                <option value="1">ASTRO</option>
+                <option value="2">DUO</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span><span data-i18n="exposure">Belichtung</span> <em id="exp-val">5</em></span>
+              <input id="exposure" type="range" min="0" max="20" value="5" />
+            </label>
+
+            <label class="setting-row">
+              <span><span data-i18n="gain">Gain</span> <em id="gain-val">0</em></span>
+              <input id="gain" type="range" min="0" max="80" value="0" />
+            </label>
+
+            <div class="setting-row">
+              <span data-i18n="focus.manual">Fokus manuell</span>
+              <div class="btn-row focus-row">
+                <button type="button" id="focus-near" title="Richtung 0">−</button>
+                <button type="button" id="focus-far" title="Richtung 1">+</button>
+              </div>
+              <p class="muted settings-hint" data-i18n="focus.hint">Klick = Schritt · Halten = kontinuierlich</p>
+            </div>
+          </section>
+
+          <section class="panel control-panel">
+            <div class="btn-row">
+              <button id="photo" data-i18n="photo">Foto</button>
+              <button id="focus" data-i18n="autofocus">Autofokus</button>
+            </div>
+            <div class="pad" aria-label="Bewegung">
+              <button data-angle="90" class="up" aria-label="Hoch">▲</button>
+              <button data-angle="180" class="left" aria-label="Links">◀</button>
+              <button id="stop-move" class="stop" aria-label="Stopp">■</button>
+              <button data-angle="0" class="right" aria-label="Rechts">▶</button>
+              <button data-angle="270" class="down" aria-label="Runter">▼</button>
+            </div>
+            <p id="message" role="alert"></p>
+          </section>
+        </aside>
+
+        <main class="feeds">
+          <div class="feed-row">
+            <figure class="feed" data-cam="tele">
+              <figcaption>TELE</figcaption>
+              <video id="video-tele" playsinline muted autoplay></video>
+            </figure>
+            <figure class="feed" data-cam="wide">
+              <figcaption>WW</figcaption>
+              <video id="video-wide" playsinline muted autoplay></video>
+            </figure>
           </div>
-          <p id="status" class="status">Nicht verbunden</p>
-          <button id="live-toggle" class="live-btn">Live starten</button>
-          <p id="live-status" class="muted">Kein Livebild</p>
-        </section>
-
-        <section class="panel settings-panel">
-          <h2>Einstellungen</h2>
-          <div class="btn-row cam-tabs" role="group" aria-label="Kamera">
-            <button type="button" data-cam-target="tele" class="cam-tab active">Tele</button>
-            <button type="button" data-cam-target="wide" class="cam-tab">Weit</button>
-          </div>
-
-          <label class="setting-row toggle-row">
-            <span>Auto-Parameter</span>
-            <input id="auto-params" type="checkbox" checked />
-          </label>
-
-          <label class="setting-row">
-            <span>Filter</span>
-            <select id="filter" aria-label="Filter">
-              <option value="0">VIS</option>
-              <option value="1">ASTRO</option>
-              <option value="2">DUO</option>
-            </select>
-          </label>
-
-          <label class="setting-row">
-            <span>Belichtung <em id="exp-val">5</em></span>
-            <input id="exposure" type="range" min="0" max="20" value="5" />
-          </label>
-
-          <label class="setting-row">
-            <span>Gain <em id="gain-val">0</em></span>
-            <input id="gain" type="range" min="0" max="80" value="0" />
-          </label>
-
-          <p class="muted settings-hint">Filter nur Tele · Werte am Gerät prüfen</p>
-        </section>
-
-        <section class="panel control-panel">
-          <div class="btn-row">
-            <button id="photo">Foto</button>
-            <button id="focus">Autofokus</button>
-          </div>
-          <div class="pad" aria-label="Bewegung">
-            <button data-angle="90" class="up" aria-label="Hoch">▲</button>
-            <button data-angle="180" class="left" aria-label="Links">◀</button>
-            <button id="stop-move" class="stop" aria-label="Stopp">■</button>
-            <button data-angle="0" class="right" aria-label="Rechts">▶</button>
-            <button data-angle="270" class="down" aria-label="Runter">▼</button>
-          </div>
-          <p id="message" role="alert"></p>
-        </section>
-      </aside>
-
-      <main class="feeds">
-        <div class="feed-row">
-          <figure class="feed" data-cam="tele">
-            <figcaption>TELE</figcaption>
-            <video id="video-tele" playsinline muted autoplay></video>
+          <figure class="feed feed-stack" data-cam="stack">
+            <figcaption>STACK</figcaption>
+            <img id="stack-image" alt="" />
+            <p id="stack-meta" class="stack-meta">Noch kein Stack-Vorschaubild</p>
           </figure>
-          <figure class="feed" data-cam="wide">
-            <figcaption>WW</figcaption>
-            <video id="video-wide" playsinline muted autoplay></video>
-          </figure>
+        </main>
+      </section>
+
+      <section id="view-atlas" class="view view-page hidden" role="tabpanel" hidden>
+        <div class="atlas-layout">
+          <p id="atlas-status" class="atlas-status">Zum Atlas bitte zuerst verbinden.</p>
+
+          <section class="atlas-block" aria-labelledby="atlas-loc-title">
+            <h2 id="atlas-loc-title">Standort</h2>
+            <p class="muted">Der DWARF hat kein GPS — auf der Karte klicken, vom PC holen oder manuell eingeben, dann senden.</p>
+            <div id="loc-map" class="loc-map" role="application" aria-label="Standortkarte — Klick setzt Koordinaten"></div>
+            <div class="atlas-grid">
+              <label class="setting-row">
+                <span>Breite (Lat)</span>
+                <input id="loc-lat" type="number" step="any" placeholder="z. B. 48.14" />
+              </label>
+              <label class="setting-row">
+                <span>Länge (Lon)</span>
+                <input id="loc-lon" type="number" step="any" placeholder="z. B. 11.58" />
+              </label>
+              <label class="setting-row">
+                <span>Höhe m (optional)</span>
+                <input id="loc-alt" type="number" step="any" placeholder="z. B. 520" />
+              </label>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="loc-from-pc">Vom PC holen</button>
+              <button type="button" id="loc-save">An Gerät senden</button>
+            </div>
+          </section>
+
+          <section class="atlas-block" aria-labelledby="atlas-cal-title">
+            <h2 id="atlas-cal-title">Kalibrierung</h2>
+            <p class="muted">Nutzt den gespeicherten Standort.</p>
+            <div class="btn-row">
+              <button type="button" id="calib-start">Kalibrierung starten</button>
+              <button type="button" id="calib-stop">Stopp</button>
+            </div>
+          </section>
+
+          <section class="atlas-block" aria-labelledby="atlas-cat-title">
+            <h2 id="atlas-cat-title">Objektkatalog</h2>
+            <label class="setting-row">
+              <span>Suche</span>
+              <input id="catalog-search" type="search" placeholder="Name oder M-Nummer…" autocomplete="off" />
+            </label>
+            <div class="catalog-list-wrap">
+              <ul id="catalog-list" class="catalog-list" role="listbox" aria-label="Objekte"></ul>
+            </div>
+            <div class="atlas-grid">
+              <label class="setting-row">
+                <span>RA (°)</span>
+                <input id="goto-ra" type="number" step="any" />
+              </label>
+              <label class="setting-row">
+                <span>Dec (°)</span>
+                <input id="goto-dec" type="number" step="any" />
+              </label>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="goto-start">GoTo</button>
+              <button type="button" id="goto-stop">GoTo stoppen</button>
+            </div>
+          </section>
+
+          <section class="atlas-block" aria-labelledby="atlas-stack-title">
+            <h2 id="atlas-stack-title">Live-Stacking</h2>
+            <p class="muted">Tele · Filter aus Einstellungen · ohne Force-Start</p>
+            <div class="btn-row">
+              <button type="button" id="stack-start">Stacking starten</button>
+              <button type="button" id="stack-stop">Stacking stoppen</button>
+            </div>
+          </section>
         </div>
-        <figure class="feed feed-stack" data-cam="stack">
-          <figcaption>STACK</figcaption>
-          <img id="stack-image" alt="" />
-          <p id="stack-meta" class="stack-meta">Noch kein Stack-Vorschaubild</p>
-        </figure>
-      </main>
+      </section>
+
+      <section id="view-transfer" class="view view-transfer hidden" role="tabpanel" hidden>
+        <div class="fz-toolbar">
+          <span class="fz-toolbar-label">Status:</span>
+          <p id="transfer-status" class="fz-status">Zum Transfer bitte zuerst verbinden.</p>
+          <button type="button" id="local-pick" class="fz-tool">Lokalen Ordner wählen…</button>
+        </div>
+
+        <div class="transfer-panes">
+          <section class="transfer-pane" aria-label="Lokaler Speicherort">
+            <div class="fz-site">
+              <label for="local-path">Lokaler Speicherort:</label>
+              <div class="fz-path-row">
+                <button type="button" id="local-up" title="Übergeordnet">▲</button>
+                <button type="button" id="local-refresh" title="Aktualisieren">↻</button>
+                <input id="local-path" class="fz-path" readonly value="" />
+              </div>
+            </div>
+            <div class="fz-table-wrap">
+              <table class="fz-table">
+                <thead>
+                  <tr>
+                    <th>Dateiname</th>
+                    <th class="col-size">Größe</th>
+                    <th class="col-type">Dateityp</th>
+                  </tr>
+                </thead>
+                <tbody id="local-list"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="fz-mid" aria-label="Transfer">
+            <button type="button" id="transfer-fetch" class="fz-arrow" title="Vom DWARF holen">←</button>
+            <button type="button" id="transfer-send" class="fz-arrow" title="Hochladen folgt später" disabled>→</button>
+          </div>
+
+          <section class="transfer-pane" aria-label="Remote-Site">
+            <div class="fz-site">
+              <label for="remote-path">Remote-Site:</label>
+              <div class="fz-path-row">
+                <button type="button" id="remote-up" title="Übergeordnet">▲</button>
+                <button type="button" id="remote-refresh" title="Aktualisieren">↻</button>
+                <input id="remote-path" class="fz-path" readonly value="DWARF3" />
+              </div>
+            </div>
+            <div class="fz-table-wrap">
+              <table class="fz-table">
+                <thead>
+                  <tr>
+                    <th>Dateiname</th>
+                    <th class="col-size">Größe</th>
+                    <th class="col-type">Dateityp</th>
+                  </tr>
+                </thead>
+                <tbody id="remote-list"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="fz-queue" aria-label="Übertragungsprotokoll">
+          <header>Warteschlange / Protokoll</header>
+          <ul id="transfer-queue"></ul>
+        </section>
+      </section>
+
+      <section id="view-hilfe" class="view view-page hidden" role="tabpanel" hidden>
+        <div class="page-card">
+          <h2 data-i18n="hilfe.title">Hilfe</h2>
+          <ul class="help-list">
+            <li>Verbinde dich mit der IP des DWARF&nbsp;3 (Heimnetz oder <code>192.168.88.1</code> im Geräte-WLAN).</li>
+            <li>Livebild funktioniert nur in der Desktop-App (nicht im Browser).</li>
+            <li>Pfeiltasten bewegen das Gerät; die Mitte stoppt sofort.</li>
+            <li>Kameraeinstellungen (Tele/Weit, Belichtung, Fokus) liegen im Tab <strong>Live</strong> in der Seitenleiste.</li>
+            <li><strong>Transfer</strong> (nach Verbinden): links lokal, rechts DWARF — Datei markieren und mit ← holen.</li>
+            <li><strong>Atlas</strong>: Standort auf der Karte anklicken, vom PC holen oder manuell → an Gerät senden → kalibrieren → GoTo.</li>
+            <li>Manueller Fokus in Live: − / + tippen oder halten.</li>
+            <li>Unter <strong>Einstellungen</strong>: Darstellung, Sprache und Protokoll.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="view-einstellungen" class="view view-page hidden" role="tabpanel" hidden>
+        <div class="settings-layout">
+          <div class="page-card settings-page">
+            <h2 data-i18n="settings.title">Einstellungen</h2>
+
+            <section class="settings-block" aria-labelledby="settings-appearance-title">
+              <h3 id="settings-appearance-title" data-i18n="settings.appearance">Darstellung</h3>
+              <label class="setting-row">
+                <span data-i18n="settings.theme">Design</span>
+                <select id="ui-theme" aria-label="Design">
+                  <option value="dark" data-i18n="settings.theme.dark">Dunkel</option>
+                  <option value="light" data-i18n="settings.theme.light">Hell</option>
+                  <option value="system" data-i18n="settings.theme.system">System</option>
+                </select>
+              </label>
+            </section>
+
+            <section class="settings-block" aria-labelledby="settings-lang-title">
+              <h3 id="settings-lang-title" data-i18n="settings.language">Sprache</h3>
+              <label class="setting-row">
+                <span data-i18n="settings.language">Sprache</span>
+                <select id="ui-lang" aria-label="Language">
+                  <option value="en" data-i18n="settings.lang.en">English</option>
+                  <option value="de" data-i18n="settings.lang.de">Deutsch</option>
+                </select>
+              </label>
+            </section>
+
+            <p class="muted settings-hint" data-i18n="settings.hint">Änderungen werden lokal gespeichert.</p>
+          </div>
+
+          <aside class="cli-panel" aria-label="Geräte-Protokoll">
+            <header class="cli-head">
+              <h2 data-i18n="cli.title">Protokoll</h2>
+              <button type="button" id="cli-clear" class="cli-clear" data-i18n="cli.clear" data-i18n-title="cli.clear">Leeren</button>
+            </header>
+            <div id="settings-cli" class="cli-body" role="log" aria-live="polite"></div>
+          </aside>
+        </div>
+      </section>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

@@ -35,15 +35,14 @@ Es gibt keine uns bekannte offizielle SDK. Wir nutzen die Community-SDK `@alikh/
 
 ## Stand
 Funktioniert und am Gerät geprüft: Verbinden, Temperatur anzeigen, Trennen.
-Eingebaut, aber noch **nicht** am Gerät geprüft: Foto (Tele), Autofokus, Bewegen mit Pfeiltasten.
-Bekannt: Der Akkustand blieb beim kurzen Test leer.
+Eingebaut, aber noch **nicht** am Gerät geprüft: Foto, Autofokus/manueller Fokus, Bewegung, Livebild Tele/WW, Stack-Vorschau, Transfer, Atlas (Standort/Kalibrierung/GoTo/Live-Stacking).
 
 ## Ziele, in dieser Reihenfolge
 1. Vorhandene Funktionen am Gerät prüfen; Akkustand beim Verbinden abfragen
 2. Livebild von Tele- und Weitwinkelkamera (RTSP/H.265). Die Webview kann kein RTSP, also in Rust umwandeln oder weiterreichen. Vorlage: `referenzen/dwarflab-viewer`
 3. Kameraeinstellungen: Belichtung, Gain, Filter, Fokus manuell
 4. Astro: Standort setzen, Kalibrierung, GoTo mit Objektkatalog, Live-Stacking mit Fortschritt
-5. Album: Bilder und FITS vom Gerät ansehen und herunterladen (Port 8082; CORS in der Webview prüfen)
+5. Transfer/Album: Dateien (JPG/FITS) vom Gerät holen — HTTP unter `/DWARF3/` bzw. Port 8082 (kein klassisches FTP bekannt); CORS in der Webview prüfen
 6. Gerät im Netz finden und WLAN per Bluetooth einrichten (Rust)
 7. MSI und DMG bauen, Lizenztexte beilegen
 

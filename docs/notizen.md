@@ -42,9 +42,25 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Frontend: jmuxer + MSE; Stacker: `stacked_thumbnail.jpg` per Rust-HTTP
 - Neue Abhängigkeit: `jmuxer` (fMP4-Mux für H.265 in der Webview)
 - Akkustand: Feld heißt `percentage` (nicht `level`)
+- Live: jmuxer/MSE wenn Hardware-HEVC; sonst / bei schwarzem Bild Fallback **Software-H.265** (`@yume-chan/libde265`, LGPL-3.0) per Worker
+- Proxy cached VPS/SPS/PPS und schickt sie beim Client-Connect mit; Stall nur mit Client
+- Neue Abhängigkeit: `@yume-chan/libde265` (LGPL-3.0 — WASM austauschbar)
+
+## Atlas / Astro (Stand 04.12.2026)
+- Manueller Fokus in Einstellungen (−/+ Schritt bzw. halten)
+- Atlas-Tab: Standortkarte (Leaflet/OSM, Klick), PC-GPS oder manuell → Höhe via Open-Elevation (Fallback OpenTopoData) → `system.setLocation` (DWARF hat kein GPS), Kalibrierung, Messier-Katalog + Sonne/Mond, GoTo, Live-Stacking Start/Stop (Tele, `irIndex` = Filter, ohne `forceStart`)
+- Neue Abhängigkeit: `leaflet` (OpenStreetMap-Karte ohne API-Key)
+- Katalog: `app/src/catalog.json` (offline); RA/Dec in Grad
+- Notify-Status: Kalibrierung / GoTo / Stacking in Atlas-Leiste
+- Geräte-Rückmeldungen: Antwort-`code < 0` und Astro-Notify → deutsche Meldung (`dwarf-errors.ts`); Kalibrierungs-Ergebnis (Az/Alt)
+- Am Gerät noch nicht geprüft
+
+## Verbindung (Stand 04.12.2026)
+- Connect/Disconnect als Umschalter (nur ein Button sichtbar)
+- Timeouts / Verbindungsabbrüche → Protokoll (Einstellungen)
+- Auto-Reconnect nur nach unerwartetem Abbruch (nicht nach manuellem Trennen), max. 3 Versuche, danach manuell; bei Erfolg Tele/WW erneut öffnen
 
 ## Noch offen
-- Livebild und Stacker am Gerät verifizieren; ggf. Software-H.265-Fallback
-- GoTo, Kalibrierung, Live-Stacking starten/stoppen
+- Livebild, Stacker, Atlas/GoTo/Kalibrierung am Gerät verifizieren; ggf. Software-H.265-Fallback
 - WLAN-Einrichtung per Bluetooth
 - Installer: MSI (Windows), DMG (Mac)
