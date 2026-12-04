@@ -41,25 +41,40 @@
               <span data-i18n="auto.params">Auto-Parameter</span>
               <input id="auto-params" type="checkbox" checked />
             </label>
+            <p class="muted settings-hint" data-i18n="auto.hint">Auto setzt Belichtung auf ≤15 s. Für längere Zeiten manuell (EQ empfohlen).</p>
 
-            <label class="setting-row">
+            <label class="setting-row" id="filter-row">
               <span data-i18n="filter">Filter</span>
               <select id="filter" aria-label="Filter">
                 <option value="0">VIS</option>
-                <option value="1">ASTRO</option>
-                <option value="2">DUO</option>
+                <option value="1">Astro</option>
+                <option value="2">Duo-Band (HO)</option>
               </select>
             </label>
 
             <label class="setting-row">
-              <span><span data-i18n="exposure">Belichtung</span> <em id="exp-val">5</em></span>
-              <input id="exposure" type="range" min="0" max="20" value="5" />
+              <span><span data-i18n="exposure">Belichtungszeit</span> <em id="exp-val">0.5</em></span>
+              <div class="slider-with-auto">
+                <button type="button" id="exp-auto" class="exp-auto-btn" data-i18n="exposure.auto">Auto</button>
+                <input id="exposure" type="range" min="0" max="57" value="37" />
+              </div>
             </label>
 
             <label class="setting-row">
-              <span><span data-i18n="gain">Gain</span> <em id="gain-val">0</em></span>
-              <input id="gain" type="range" min="0" max="80" value="0" />
+              <span><span data-i18n="gain">Verstärkung</span> <em id="gain-val">120</em></span>
+              <input id="gain" type="range" min="0" max="26" value="14" />
             </label>
+
+            <div class="setting-row">
+              <span><span data-i18n="count">Anzahl</span> <em id="count-val">30</em></span>
+              <div class="count-row">
+                <button type="button" id="count-dec" aria-label="Weniger">−</button>
+                <input id="count" type="range" min="1" max="999" value="30" />
+                <button type="button" id="count-inc" aria-label="Mehr">+</button>
+              </div>
+            </div>
+
+            <p id="est-time" class="est-time" data-i18n-prefix="est.time">Geschätzte Zeit: 7 min 30 s</p>
 
             <div class="setting-row">
               <span data-i18n="focus.manual">Fokus manuell</span>
@@ -72,9 +87,12 @@
           </section>
 
           <section class="panel control-panel">
-            <div class="btn-row">
-              <button id="photo" data-i18n="photo">Foto</button>
-              <button id="focus" data-i18n="autofocus">Autofokus</button>
+            <div class="shutter-block">
+              <button type="button" id="photo" class="shutter-btn" data-i18n-aria="photo.shutter" aria-label="Auslösen">
+                <span class="shutter-inner" aria-hidden="true"></span>
+              </button>
+              <p id="shutter-hint" class="shutter-hint">Foto</p>
+              <button type="button" id="focus" class="af-btn" data-i18n="autofocus">AF</button>
             </div>
             <div class="pad" aria-label="Bewegung">
               <button data-angle="90" class="up" aria-label="Hoch">▲</button>
@@ -88,21 +106,28 @@
         </aside>
 
         <main class="feeds">
-          <div class="feed-row">
-            <figure class="feed" data-cam="tele">
-              <figcaption>TELE</figcaption>
-              <video id="video-tele" playsinline muted autoplay></video>
-            </figure>
-            <figure class="feed" data-cam="wide">
-              <figcaption>WW</figcaption>
-              <video id="video-wide" playsinline muted autoplay></video>
-            </figure>
-          </div>
+          <figure class="feed" data-cam="tele">
+            <figcaption>T</figcaption>
+            <video id="video-tele" playsinline muted autoplay></video>
+          </figure>
+          <figure class="feed" data-cam="wide">
+            <figcaption>W</figcaption>
+            <video id="video-wide" playsinline muted autoplay></video>
+          </figure>
           <figure class="feed feed-stack" data-cam="stack">
             <figcaption>STACK</figcaption>
             <img id="stack-image" alt="" />
             <p id="stack-meta" class="stack-meta">Noch kein Stack-Vorschaubild</p>
           </figure>
+          <aside class="live-cli cli-panel feed-cli" aria-label="Live-Protokoll">
+            <header class="cli-head">
+              <h2 data-i18n="cli.title">Protokoll</h2>
+              <span id="ai-port-hint" class="ai-port-hint" title="AI-Bridge">AI :47830</span>
+              <button type="button" id="cli-copy-live" class="cli-clear" data-i18n="cli.copy" data-i18n-title="cli.copy">Kopieren</button>
+              <button type="button" id="cli-clear-live" class="cli-clear" data-i18n="cli.clear" data-i18n-title="cli.clear">Leeren</button>
+            </header>
+            <div id="live-cli" class="cli-body" role="log" aria-live="polite"></div>
+          </aside>
         </main>
       </section>
 
@@ -170,7 +195,7 @@
 
           <section class="atlas-block" aria-labelledby="atlas-stack-title">
             <h2 id="atlas-stack-title">Live-Stacking</h2>
-            <p class="muted">Tele · Filter aus Einstellungen · ohne Force-Start</p>
+            <p class="muted">Tele · Filter + Anzahl aus Live · ohne Force-Start</p>
             <div class="btn-row">
               <button type="button" id="stack-start">Stacking starten</button>
               <button type="button" id="stack-stop">Stacking stoppen</button>
@@ -289,12 +314,31 @@
               </label>
             </section>
 
+            <section class="settings-block" aria-labelledby="settings-diag-title">
+              <h3 id="settings-diag-title" data-i18n="settings.diag">Diagnose Live</h3>
+              <p class="muted settings-hint" data-i18n="settings.diag.hint">
+                Laut DWARFLAB muss LIVE in der Handy-App laufen, damit fremde Player Tele sehen.
+                „Nur zuschauen“ sendet keine Kamera-Befehle — nur WS+Ping+RTSP-Proxy.
+              </p>
+              <label class="setting-row toggle-row">
+                <span data-i18n="settings.diag.watchOnly">Nur zuschauen</span>
+                <input id="diag-watch-only" type="checkbox" />
+              </label>
+              <div id="diag-flags" class="diag-flags hidden" hidden>
+                <p class="muted settings-hint" data-i18n="settings.diag.flagsHint">
+                  Einzelne Befehle wieder erlauben oder jetzt senden (Auslöser finden).
+                </p>
+                <div id="diag-flag-list" class="diag-flag-list"></div>
+              </div>
+            </section>
+
             <p class="muted settings-hint" data-i18n="settings.hint">Änderungen werden lokal gespeichert.</p>
           </div>
 
           <aside class="cli-panel" aria-label="Geräte-Protokoll">
             <header class="cli-head">
               <h2 data-i18n="cli.title">Protokoll</h2>
+              <button type="button" id="cli-copy" class="cli-clear" data-i18n="cli.copy" data-i18n-title="cli.copy">Kopieren</button>
               <button type="button" id="cli-clear" class="cli-clear" data-i18n="cli.clear" data-i18n-title="cli.clear">Leeren</button>
             </header>
             <div id="settings-cli" class="cli-body" role="log" aria-live="polite"></div>

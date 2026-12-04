@@ -22,6 +22,40 @@ const START_CODE: [u8; 4] = [0, 0, 0, 1];
 /// Ein Videostream (tele/wide) mit seinen angeschlossenen HTTP-Clients.
 struct Stream {
     clients: Mutex<Vec<TcpStream>>,
+    status: Mutex<StreamStatus>,
+    /// Von JS angefordert: RTSP-Session verwerfen und neu aufbauen.
+    restart: AtomicBool,
+}
+
+impl Stream {
+    fn new() -> Self {
+        Stream {
+            clients: Mutex::new(Vec::new()),
+            status: Mutex::new(StreamStatus::default()),
+            restart: AtomicBool::new(false),
+        }
+    }
+
+    fn update(&self, f: impl FnOnce(&mut StreamStatus)) {
+        if let Ok(mut s) = self.status.lock() {
+            f(&mut s);
+        }
+    }
+}
+
+/// Diagnose je Stream. Zähler gelten für die aktuelle RTSP-Session.
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamStatus {
+    phase: &'static str,
+    last_error: String,
+    sessions: u32,
+    rtp_packets: u64,
+    nals: u64,
+    ms_since_nal: Option<u64>,
+    clients: usize,
+    #[serde(skip)]
+    last_nal: Option<Instant>,
 }
 
 struct Shared {
@@ -69,8 +103,8 @@ pub fn start(state: &LiveviewState, host: &str) -> Result<u16, String> {
 
     let shared = Arc::new(Shared {
         stop: AtomicBool::new(false),
-        tele: Stream { clients: Mutex::new(Vec::new()) },
-        wide: Stream { clients: Mutex::new(Vec::new()) },
+        tele: Stream::new(),
+        wide: Stream::new(),
     });
 
     // HTTP-Server
@@ -100,6 +134,34 @@ pub fn stop(state: &LiveviewState) -> Result<(), String> {
 pub fn port(state: &LiveviewState) -> Result<Option<u16>, String> {
     let guard = state.0.lock().map_err(|_| "Interner Fehler (Mutex vergiftet).".to_string())?;
     Ok(guard.as_ref().map(|r| r.port))
+}
+
+fn pick<'a>(shared: &'a Shared, camera: &str) -> Result<&'a Stream, String> {
+    match camera {
+        "tele" => Ok(&shared.tele),
+        "wide" => Ok(&shared.wide),
+        _ => Err(format!("Unbekannte Kamera: {camera}")),
+    }
+}
+
+/// Aktueller RTSP-Zustand eines Streams.
+pub fn status(state: &LiveviewState, camera: &str) -> Result<StreamStatus, String> {
+    let guard = state.0.lock().map_err(|_| "Interner Fehler (Mutex vergiftet).".to_string())?;
+    let running = guard.as_ref().ok_or("Liveview läuft nicht")?;
+    let stream = pick(&running.shared, camera)?;
+    let clients = stream.clients.lock().map(|c| c.len()).unwrap_or(0);
+    let mut s = stream.status.lock().map_err(|_| "Interner Fehler (Mutex vergiftet).".to_string())?.clone();
+    s.clients = clients;
+    s.ms_since_nal = s.last_nal.map(|t| t.elapsed().as_millis() as u64);
+    Ok(s)
+}
+
+/// Fordert eine neue RTSP-Session an; die HTTP-Clients bleiben verbunden.
+pub fn restart(state: &LiveviewState, camera: &str) -> Result<(), String> {
+    let guard = state.0.lock().map_err(|_| "Interner Fehler (Mutex vergiftet).".to_string())?;
+    let running = guard.as_ref().ok_or("Liveview läuft nicht")?;
+    pick(&running.shared, camera)?.restart.store(true, Ordering::SeqCst);
+    Ok(())
 }
 
 fn shutdown(mut r: Running) {
@@ -177,9 +239,22 @@ fn handle_conn(mut conn: TcpStream, shared: Arc<Shared>) {
 fn stream_worker(shared: Arc<Shared>, is_tele: bool, name: &'static str, url: String) {
     let stream = if is_tele { &shared.tele } else { &shared.wide };
     while !shared.stop.load(Ordering::SeqCst) {
+        stream.restart.store(false, Ordering::SeqCst);
+        stream.update(|s| {
+            s.sessions += 1;
+            s.rtp_packets = 0;
+            s.nals = 0;
+            s.last_nal = None;
+        });
         match run_session(&shared, stream, &url) {
             Ok(()) => {}
-            Err(e) => eprintln!("[Liveview] {name}: {e}"),
+            Err(e) => {
+                eprintln!("[Liveview] {name}: {e}");
+                stream.update(|s| {
+                    s.last_error = format!("{e} (bei {})", s.phase);
+                    s.phase = "wartet";
+                });
+            }
         }
         // Retry nach kurzer Pause (stop-Flag in kleinen Schritten prüfen)
         for _ in 0..20 {
@@ -291,6 +366,7 @@ fn run_session(shared: &Shared, stream: &Stream, url: &str) -> Result<(), String
         .map_err(|e| format!("Adresse ungültig: {e}"))?
         .next()
         .ok_or("Adresse nicht auflösbar")?;
+    stream.update(|s| s.phase = "TCP");
     let sock = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
         .map_err(|e| format!("Verbindung zu {hostport} fehlgeschlagen: {e}"))?;
     let _ = sock.set_nodelay(true);
@@ -299,16 +375,21 @@ fn run_session(shared: &Shared, stream: &Stream, url: &str) -> Result<(), String
 
     let mut c = Rtsp { sock, url: url.to_string(), cseq: 0, session: String::new(), buf: Vec::new() };
     let result = (|| -> Result<(), String> {
+        stream.update(|s| s.phase = "OPTIONS");
         c.request("OPTIONS", &[], None)?;
+        stream.update(|s| s.phase = "DESCRIBE");
         let resp = c.request("DESCRIBE", &[("Accept", "application/sdp")], None)?;
         let sdp = resp.split_once("\r\n\r\n").map(|x| x.1).ok_or("Kein SDP in DESCRIBE-Antwort")?;
         let track = parse_track_url(sdp, url);
+        stream.update(|s| s.phase = "SETUP");
         let resp = c.request("SETUP", &[("Transport", "RTP/AVP/TCP;unicast;interleaved=0-1")], Some(&track))?;
         if let Some(s) = header_value(&resp, "session") {
             c.session = s.split(';').next().unwrap_or("").trim().to_string();
         }
         let session = c.session.clone();
+        stream.update(|s| s.phase = "PLAY");
         c.request("PLAY", &[("Session", &session), ("Range", "npt=0.000-")], None)?;
+        stream.update(|s| s.phase = "spielt");
         stream_loop(shared, stream, &mut c)
     })();
 
@@ -342,6 +423,9 @@ fn stream_loop(shared: &Shared, stream: &Stream, c: &mut Rtsp) -> Result<(), Str
     let mut last_ka = Instant::now();
 
     while !shared.stop.load(Ordering::SeqCst) {
+        if stream.restart.swap(false, Ordering::SeqCst) {
+            return Err("Neustart angefordert".into());
+        }
         c.fill()?;
 
         // Interleaved-Frames parsen
@@ -369,6 +453,13 @@ fn stream_loop(shared: &Shared, stream: &Stream, c: &mut Rtsp) -> Result<(), Str
                 if got {
                     last_nal = Instant::now();
                 }
+                stream.update(|s| {
+                    s.rtp_packets += 1;
+                    if got {
+                        s.nals += 1; // RTP-Pakete, die mindestens eine NAL abgeschlossen haben
+                        s.last_nal = Some(last_nal);
+                    }
+                });
             }
             c.buf.drain(..4 + len);
         }

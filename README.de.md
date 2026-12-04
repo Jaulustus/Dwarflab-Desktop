@@ -56,17 +56,18 @@
 | Temperatur & Akkustand | ✅ |
 | Foto (Tele), Auto- & manueller Fokus | ✅ |
 | Bewegen per Pfeiltasten (sicheres Stopp) | ✅ |
-| Live Tele / Weitwinkel (RTSP → Rust-Proxy) | ✅ (H.265 / HEVC-Codec nötig) |
+| Live Tele / Weitwinkel (RTSP → Rust-Proxy) | ✅ Software-H.265 (WASM) in der App |
 | Stack-Vorschau | ✅ |
-| Kamera: Belichtung, Gain, Filter | ✅ |
+| Kamera: Belichtung, Gain, Filter (V3-Params) | ✅ |
 | Atlas: Standort (Karte/PC-GPS), Kalibrierung, GoTo, Live-Stacking | ✅ |
 | Transfer (HTTP `/DWARF3/`, FileZilla-ähnlich) | ✅ |
 | Einstellungen: Darstellung, Sprache (EN/DE), Protokoll | ✅ |
 
 ### Geplant
 - Gerät im Netz finden, WLAN per Bluetooth  
-- Installer: **MSI** (Windows), **DMG** (macOS)  
-- Software-H.265-Fallback falls kein System-Decoder
+- Installer: **MSI** (Windows), **DMG** (macOS)
+
+**Live-Hinweise:** Hardware-HEVC in WebView2 ist oft schwarz/verrauscht — die App nutzt standardmäßig den Software-Decoder. Tele-RTSP (`ch0`) bleibt nach bloßem `OPEN_CAMERA` oft stumm; die App setzt zuerst eine Tele-Belichtung (Prime), dann nach Proxy-Connect den Zielwert, damit die Firmware den Stream publiziert.
 
 ---
 
@@ -90,7 +91,7 @@ Dwarflab/
 
 **Joystick:** `0` = rechts, `90` = oben (Community-Viewer).
 
-**Livebild unter Windows:** oft die [HEVC-Videoerweiterungen](https://apps.microsoft.com/detail/9nmzlz57r3t7) aus dem Microsoft Store nötig.
+**Livebild:** Software-H.265 (libde265 WASM) ist der Standardweg. Optionale [HEVC-Videoerweiterungen](https://apps.microsoft.com/detail/9nmzlz57r3t7) sind für die Vorschau nicht mehr nötig.
 
 ---
 
@@ -123,7 +124,7 @@ Windows: **MSI** (WiX). macOS-DMG: auf einem Mac bauen.
 
 ```text
 [1] Basissteuerung + Status           ████████░░  weitgehend
-[2] Live Tele / Wide / Stacker        ████████░░  weitgehend
+[2] Live Tele / Wide / Stacker        █████████░  Soft-HEVC + Tele-RTSP-Prime
 [3] Kameraparameter                   ████████░░  weitgehend
 [4] Astro (Standort, GoTo, Stack)     ███████░░░  weitgehend
 [5] Transfer / Album                  ███████░░░  weitgehend

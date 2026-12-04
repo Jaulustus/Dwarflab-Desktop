@@ -56,17 +56,18 @@
 | Temperature & battery | ✅ |
 | Photo (tele), auto & manual focus | ✅ |
 | Move with arrow keys (safe stop) | ✅ |
-| Live tele / wide (RTSP → Rust proxy) | ✅ (needs H.265 / HEVC codec) |
+| Live tele / wide (RTSP → Rust proxy) | ✅ Software H.265 (WASM) in-app |
 | Stack preview | ✅ |
-| Camera: exposure, gain, filter | ✅ |
+| Camera: exposure, gain, filter (V3 params) | ✅ |
 | Atlas: location (map/PC GPS), calibration, GoTo, live stacking | ✅ |
 | Transfer (HTTP `/DWARF3/`, FileZilla-style) | ✅ |
 | Settings: appearance, language (EN/DE), device log | ✅ |
 
 ### Planned
 - Network discovery, Wi‑Fi setup via Bluetooth  
-- Installers: **MSI** (Windows), **DMG** (macOS)  
-- Software H.265 fallback if no system decoder
+- Installers: **MSI** (Windows), **DMG** (macOS)
+
+**Live notes:** Hardware HEVC in WebView2 is often black/noisy — the app uses a software decoder by default. Tele RTSP (`ch0`) may stay silent after `OPEN_CAMERA` alone; the app primes tele exposure, then settles to the preview value once the proxy client is connected so the firmware publishes the stream.
 
 ---
 
@@ -90,7 +91,7 @@ Dwarflab/
 
 **Joystick:** `0` = right, `90` = up (community viewer convention).
 
-**Live view on Windows:** often requires [HEVC Video Extensions](https://apps.microsoft.com/detail/9nmzlz57r3t7) from the Microsoft Store.
+**Live view:** software H.265 (libde265 WASM) is the default path. Optional system [HEVC Video Extensions](https://apps.microsoft.com/detail/9nmzlz57r3t7) are no longer required for preview.
 
 ---
 
@@ -123,7 +124,7 @@ Windows: **MSI** (needs WiX). macOS DMG: build on a Mac.
 
 ```text
 [1] Basic control + status            ████████░░  mostly done
-[2] Live tele / wide / stacker        ████████░░  mostly done
+[2] Live tele / wide / stacker        █████████░  soft HEVC + tele RTSP prime
 [3] Camera parameters                 ████████░░  mostly done
 [4] Astro (location, GoTo, stack)     ███████░░░  mostly done
 [5] Transfer / album                  ███████░░░  mostly done

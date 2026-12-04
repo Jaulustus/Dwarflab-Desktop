@@ -1,8 +1,31 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import catalogData from './catalog.json';
+import {
+  COUNT_DEFAULT,
+  COUNT_MAX,
+  COUNT_MIN,
+  DEFAULT_GAIN_STEP,
+  estimateCaptureSeconds,
+  exposuresFor,
+  formatEstimatedTime,
+  GAINS,
+  TELE_DEFAULT_EXP_STEP,
+  TELE_EXPOSURES,
+  WIDE_DEFAULT_EXP_STEP,
+  WIDE_DEFAULT_GAIN_STEP,
+  WIDE_EXPOSURES,
+} from './camera-params';
+import {
+  DIAG_CMD_FLAGS,
+  DIAG_FLAG_LABELS,
+  type DiagCmdFlag,
+  type DiagLivePrefs,
+  loadDiagLivePrefs,
+  saveDiagLivePrefs,
+} from './diag-live';
 import { DwarfService } from './dwarf';
 import {
   applyTheme,
@@ -10,6 +33,8 @@ import {
   initUiPrefs,
   setLang,
   t,
+  te,
+  tef,
   type Lang,
   type Theme,
 } from './i18n';
@@ -17,8 +42,9 @@ import {
   fetchStackThumbnail,
   hevcSupportHint,
   HevcLivePlayer,
-  nativeHevcSupported,
   startProxy,
+  describeStream,
+  restartStream,
   stopProxy,
 } from './liveview';
 import {
@@ -50,6 +76,7 @@ const stackImage = byId<HTMLImageElement>('stack-image');
 const stackMeta = byId('stack-meta');
 const liveToggle = byId<HTMLButtonElement>('live-toggle');
 const settingsCli = byId('settings-cli');
+const liveCli = byId('live-cli');
 
 let liveOn = false;
 let proxyPort: number | null = null;
@@ -59,6 +86,25 @@ let lastCliKey = '';
 
 type CliLevel = 'info' | 'ok' | 'error' | 'warn';
 
+function appendCliLine(container: HTMLElement, stamp: string, text: string, level: CliLevel): void {
+  const line = document.createElement('p');
+  line.className = `cli-line is-${level}`;
+  const time = document.createElement('span');
+  time.className = 'cli-time';
+  time.textContent = stamp;
+  line.append(time, document.createTextNode(text));
+  container.appendChild(line);
+  while (container.children.length > 200) container.firstElementChild?.remove();
+  container.scrollTop = container.scrollHeight;
+}
+
+function clearCliPanels(): void {
+  settingsCli.innerHTML = '';
+  liveCli.innerHTML = '';
+  lastCliKey = '';
+  if (isTauri()) void invoke('ai_bridge_clear_log').catch(() => {});
+}
+
 function cliLog(text: string, level: CliLevel = 'info'): void {
   const trimmed = text.trim();
   if (!trimmed) return;
@@ -66,20 +112,16 @@ function cliLog(text: string, level: CliLevel = 'info'): void {
   if (key === lastCliKey) return;
   lastCliKey = key;
 
-  const line = document.createElement('p');
-  line.className = `cli-line is-${level}`;
   const stamp = new Date().toLocaleTimeString('de-DE', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
-  const time = document.createElement('span');
-  time.className = 'cli-time';
-  time.textContent = stamp;
-  line.append(time, document.createTextNode(trimmed));
-  settingsCli.appendChild(line);
-  while (settingsCli.children.length > 200) settingsCli.firstElementChild?.remove();
-  settingsCli.scrollTop = settingsCli.scrollHeight;
+  appendCliLine(settingsCli, stamp, trimmed, level);
+  appendCliLine(liveCli, stamp, trimmed, level);
+  if (isTauri()) {
+    void invoke('ai_bridge_log', { level, text: trimmed, t: stamp }).catch(() => {});
+  }
 }
 
 const atlasStatus = byId('atlas-status');
@@ -150,43 +192,123 @@ const dwarf = new DwarfService((status) => {
   if (status.deviceAlert) {
     cliLog(status.deviceAlert.text, status.deviceAlert.level === 'ok' ? 'ok' : status.deviceAlert.level);
   }
+  if (isTauri()) {
+    void invoke('ai_bridge_update', {
+      connected: status.connected,
+      host: dwarf.currentHost,
+      battery: status.battery,
+      temperature: status.temperature,
+      live: liveOn,
+      statusText: text,
+    }).catch(() => {});
+  }
 });
 
 syncConnectButtons(false);
 
-function logLiveStatus(cam: 'Tele' | 'WW', text: string): void {
+function logLiveStatus(cam: 'T' | 'W', text: string): void {
   const lower = text.toLowerCase();
-  if (text === 'Live' || text.startsWith('Live (')) {
+  if (text === 'Live' || text.startsWith('Live (') || lower.includes('live (software)')) {
     cliLog(`${cam}: ${text}`, 'ok');
     return;
   }
   if (
+    lower.includes('fail') ||
     lower.includes('fehl') ||
-    lower.includes('fehler') ||
+    lower.includes('error') ||
     lower.includes('kein') ||
+    lower.includes('no image') ||
     lower.includes('timeout') ||
     lower.includes('getrennt') ||
-    lower.includes('dekodier')
+    lower.includes('disconnect') ||
+    lower.includes('dekodier') ||
+    lower.includes('decode')
   ) {
     cliLog(`${cam}: ${text}`, 'error');
     return;
   }
-  if (lower.includes('warte') || lower.includes('software') || lower.includes('verbinde')) {
+  if (
+    lower.includes('warte') ||
+    lower.includes('wait') ||
+    lower.includes('software') ||
+    lower.includes('verbinde') ||
+    lower.includes('connect')
+  ) {
     cliLog(`${cam}: ${text}`, 'warn');
   }
 }
 
-const telePlayer = new HevcLivePlayer(byId<HTMLVideoElement>('video-tele'), (text) => {
-  liveStatus.textContent = `Tele: ${text}`;
-  logLiveStatus('Tele', text);
-});
-const widePlayer = new HevcLivePlayer(byId<HTMLVideoElement>('video-wide'), (text) => {
-  // Tele-Status hat Vorrang in der einen Zeile; Wide nur wenn Tele idle wirkt.
-  if (!liveStatus.textContent.startsWith('Tele: Live')) {
-    liveStatus.textContent = `WW: ${text}`;
+let teleLiveLabel = '';
+let wideLiveLabel = '';
+
+function syncLiveStatusLine(): void {
+  if (teleLiveLabel) liveStatus.textContent = `T: ${teleLiveLabel}`;
+  else if (wideLiveLabel) liveStatus.textContent = `W: ${wideLiveLabel}`;
+  else liveStatus.textContent = t('live.none');
+}
+
+async function boostLiveIfStillDark(cam: 'tele' | 'wide', meanY: number): Promise<void> {
+  if (!liveOn || livePreviewBoosted) return;
+  livePreviewBoosted = true;
+  cliLog(tef('live.previewBoost', { cam, mean: meanY.toFixed(1) }), 'warn');
+  try {
+    await applyInAppLivePreview('boost');
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    cliLog(tef('live.previewFail', { msg: text }), 'warn');
   }
-  logLiveStatus('WW', text);
-});
+}
+
+async function logStream(camera: 'tele' | 'wide'): Promise<void> {
+  try {
+    cliLog(await describeStream(camera), 'info');
+  } catch (error) {
+    cliLog(error instanceof Error ? error.message : String(error), 'warn');
+  }
+}
+
+const telePlayer = new HevcLivePlayer(
+  byId<HTMLVideoElement>('video-tele'),
+  (text) => {
+    teleLiveLabel = text;
+    syncLiveStatusLine();
+    logLiveStatus('T', text);
+  },
+  {
+    onDarkFrame: (meanY) => {
+      void boostLiveIfStillDark('tele', meanY);
+    },
+    onSilentRoute: async () => {
+      await logStream('tele');
+      cliLog(te('live.rearmTele'), 'warn');
+      cliLog(await dwarf.rearmStreams('tele'), 'info');
+      await sleep(RTSP_WARMUP_MS);
+      await restartStream('tele');
+      await sleep(800);
+      try {
+        await dwarf.kickTeleRtsp(previewExpIndex('tele', '0.5'), 120);
+      } catch {
+        // best-effort
+      }
+      window.setTimeout(() => {
+        if (liveOn) void logStream('tele');
+      }, 8000);
+    },
+  },
+);
+const widePlayer = new HevcLivePlayer(
+  byId<HTMLVideoElement>('video-wide'),
+  (text) => {
+    wideLiveLabel = text;
+    syncLiveStatusLine();
+    logLiveStatus('W', text);
+  },
+  {
+    onDarkFrame: (meanY) => {
+      void boostLiveIfStillDark('wide', meanY);
+    },
+  },
+);
 
 async function run(action: () => Promise<void>): Promise<void> {
   message.textContent = '';
@@ -207,35 +329,135 @@ async function run(action: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Einmaliger Boost, wenn First-Frame noch zu dunkel ist. */
+let livePreviewBoosted = false;
+
+function previewExpIndex(target: 'tele' | 'wide', label: string): number {
+  const table = target === 'tele' ? TELE_EXPOSURES : WIDE_EXPOSURES;
+  const idx = table.findIndex((e) => e.label === label);
+  return idx >= 0 ? table[idx]!.value : table[0]!.value;
+}
+
+function previewExpStep(target: 'tele' | 'wide', label: string): number {
+  const table = target === 'tele' ? TELE_EXPOSURES : WIDE_EXPOSURES;
+  const idx = table.findIndex((e) => e.label === label);
+  return Math.max(0, idx);
+}
+
+/** Live-Vorschau in der App: V3-Belichtung setzen + UI angleichen. */
+async function applyInAppLivePreview(level: 'normal' | 'boost' = 'normal'): Promise<void> {
+  if (dwarf.diagPrefs.watchOnly) {
+    cliLog('diag: watch-only — skip live preview exposure/mode', 'warn');
+    return;
+  }
+  const teleLabel = level === 'boost' ? '2' : '0.5';
+  const wideLabel = level === 'boost' ? '1' : '1/15';
+  const teleGain = 120;
+  const wideGain = 80;
+  const teleExpFinal = previewExpIndex('tele', teleLabel);
+  // Tele vor Proxy auf Wake-Wert (nicht Ziel): nach T-Connect einmal auf Final = echter Sprung.
+  const teleExpPrime =
+    teleExpFinal >= 42 ? teleExpFinal - 42 : Math.min(150, teleExpFinal + 42);
+  const wideExp = previewExpIndex('wide', wideLabel);
+  await dwarf.applyLivePreviewExposure({
+    teleExpIndex: teleExpPrime,
+    wideExpIndex: wideExp,
+    teleGain,
+    wideGain,
+    // Mode/Tech schon in ensureLiveCameras — nicht nochmal umschalten.
+    switchMode: false,
+  });
+  camState.tele.auto = false;
+  camState.tele.expStep = previewExpStep('tele', teleLabel);
+  camState.tele.gainStep = Math.max(0, GAINS.findIndex((g) => g.label === String(teleGain)));
+  camState.wide.auto = false;
+  camState.wide.expStep = previewExpStep('wide', wideLabel);
+  camState.wide.gainStep = Math.max(0, GAINS.findIndex((g) => g.label === String(wideGain)));
+  syncCamControlsFromState();
+  cliLog(
+    tef('live.previewApplied', {
+      level,
+      tele: teleLabel,
+      wide: wideLabel,
+      tg: teleGain,
+      wg: wideGain,
+    }),
+    'ok',
+  );
+}
+
 async function startLive(): Promise<void> {
   if (!isTauri()) throw new Error('Livebild nur in der Desktop-App');
   const host = dwarf.currentHost;
   if (!host) throw new Error('Nicht verbunden');
 
   const hevcHint = hevcSupportHint();
-  cliLog(`Live: ${hevcHint}`, nativeHevcSupported() ? 'info' : 'warn');
+  cliLog(tef('cli.liveHevc', { hint: hevcHint }), 'warn');
+  if (dwarf.diagPrefs.watchOnly) {
+    cliLog(
+      'diag: watch-only ON — no camera/mode/exposure commands (phone LIVE may be required for tele RTSP)',
+      'warn',
+    );
+  }
 
-  // Kameras erneut öffnen (H.265), falls der Stream nach dem Verbinden nicht lief.
+  livePreviewBoosted = false;
+  // Ein Durchlauf: Mode/Tech/Open → Belichtung (ohne erneuten Mode-Switch) → Proxy.
+  // Kein zweites OPEN_CAMERA/rearm direkt danach (Log: Doppelbefehle + 454 trotz code=0).
   await dwarf.ensureLiveCameras();
-
-  liveStatus.textContent = 'RTSP-Warmup…';
-  cliLog(`Live: Proxy starten (${host})…`, 'info');
+  try {
+    await applyInAppLivePreview('normal');
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    cliLog(tef('live.previewFail', { msg: text }), 'warn');
+  }
   await sleep(RTSP_WARMUP_MS);
+
+  liveStatus.textContent = te('live.warmup');
+  cliLog(tef('cli.liveProxy', { host }), 'info');
   proxyPort = await startProxy(host);
+  cliLog(tef('cli.liveWarm', { port: proxyPort }), 'info');
+  await sleep(RTSP_WARMUP_MS);
   liveOn = true;
   liveToggle.textContent = t('live.stop');
   startStackPolling();
-  cliLog(`Live: Proxy Port ${proxyPort} · Tele/WW verbinden…`, 'info');
-  // Beide Streams parallel; Fehler eines Streams soll den anderen nicht killen.
+  if (isTauri()) {
+    void invoke('ai_bridge_update', {
+      connected: dwarf.connected,
+      host: dwarf.currentHost,
+      battery: null,
+      temperature: null,
+      live: true,
+      statusText: byId('status').textContent ?? '',
+    }).catch(() => {});
+  }
+  cliLog(te('cli.liveConnect'), 'info');
+  // W zuerst (meist sofort da), dann T.
+  void widePlayer.play(proxyPort, 'wide').catch((e) => {
+    const text = e instanceof Error ? e.message : String(e);
+    cliLog(`W: ${text}`, 'error');
+  });
+  await sleep(600);
   void telePlayer.play(proxyPort, 'tele').catch((e) => {
     const text = e instanceof Error ? e.message : String(e);
     message.textContent = text;
-    cliLog(`Tele: ${text}`, 'error');
+    cliLog(`T: ${text}`, 'error');
   });
-  void widePlayer.play(proxyPort, 'wide').catch((e) => {
-    const text = e instanceof Error ? e.message : String(e);
-    cliLog(`WW: ${text}`, 'error');
-  });
+  // Einmaliger Settle auf Ziel-Belichtung, während T schon am Proxy hängt (Log 18:39: 69→Live).
+  void (async () => {
+    await sleep(800);
+    if (!liveOn) return;
+    try {
+      const exp = previewExpIndex('tele', '0.5');
+      await dwarf.kickTeleRtsp(exp, 120, { alreadyPrimed: true });
+    } catch (error) {
+      cliLog(
+        tef('live.previewFail', {
+          msg: error instanceof Error ? error.message : String(error),
+        }),
+        'warn',
+      );
+    }
+  })();
   await refreshStack();
 }
 
@@ -245,7 +467,18 @@ async function stopLive(): Promise<void> {
   stopStackPolling();
   telePlayer.stop();
   widePlayer.stop();
+  teleLiveLabel = '';
+  wideLiveLabel = '';
+  syncLiveStatusLine();
   if (isTauri()) {
+    void invoke('ai_bridge_update', {
+      connected: dwarf.connected,
+      host: dwarf.currentHost,
+      battery: null,
+      temperature: null,
+      live: false,
+      statusText: byId('status').textContent ?? '',
+    }).catch(() => {});
     try {
       await stopProxy();
     } catch {
@@ -297,11 +530,16 @@ byId('connect').onclick = () =>
   run(async () => {
     const host = hostInput.value.trim();
     if (!host) throw new Error('Keine IP-Adresse eingegeben');
-    cliLog(`Verbinde mit ${host}…`, 'info');
+    cliLog(tef('cli.connecting', { host }), 'info');
     try {
       await dwarf.connect(host);
       localStorage.setItem('host', host);
-      cliLog(`Verbunden mit ${host}`, 'ok');
+      cliLog(tef('cli.connected', { host }), 'ok');
+      // Live startet automatisch; per „Live stoppen“ wieder aus.
+      if (!liveOn) {
+        cliLog(te('cli.autoLive'), 'info');
+        await startLive();
+      }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       cliLog(text, 'error');
@@ -314,16 +552,48 @@ byId('disconnect').onclick = () =>
     await stopFocusHold();
     await stopLive();
     dwarf.disconnect();
-    cliLog('Getrennt', 'warn');
+    cliLog(te('cli.disconnected'), 'warn');
   });
 
-byId('cli-clear').onclick = () => {
-  settingsCli.innerHTML = '';
-  lastCliKey = '';
-  cliLog('Protokoll geleert', 'info');
-};
+function onCliClear(): void {
+  clearCliPanels();
+  cliLog(te('cli.cleared'), 'info');
+}
 
-cliLog('Bereit — Verbindungs- und Gerätefehler erscheinen hier.', 'info');
+function cliPanelPlainText(container: HTMLElement): string {
+  return Array.from(container.querySelectorAll('.cli-line'))
+    .map((el) => el.textContent?.trim() ?? '')
+    .filter(Boolean)
+    .join('\n');
+}
+
+async function onCliCopy(): Promise<void> {
+  const text = cliPanelPlainText(liveCli) || cliPanelPlainText(settingsCli);
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    cliLog(te('cli.copied'), 'ok');
+  } catch {
+    cliLog(te('cli.copyFail'), 'error');
+  }
+}
+
+byId('cli-clear').onclick = () => onCliClear();
+byId('cli-clear-live').onclick = () => onCliClear();
+byId('cli-copy').onclick = () => void onCliCopy();
+byId('cli-copy-live').onclick = () => void onCliCopy();
+
+cliLog(te('cli.ready'), 'info');
+if (isTauri()) {
+  void invoke<number>('ai_bridge_port')
+    .then((port) => {
+      const hint = byId('ai-port-hint');
+      hint.textContent = `AI :${port}`;
+      hint.title = `http://127.0.0.1:${port}/status`;
+      cliLog(tef('cli.aiBridge', { port }), 'info');
+    })
+    .catch(() => {});
+}
 
 const uiTheme = byId<HTMLSelectElement>('ui-theme');
 const uiLang = byId<HTMLSelectElement>('ui-lang');
@@ -331,9 +601,74 @@ const prefs = initUiPrefs();
 uiTheme.value = prefs.theme;
 uiLang.value = prefs.lang;
 
+dwarf.setCommandLog((line) => cliLog(line, 'info'));
+
+const diagWatchOnly = byId<HTMLInputElement>('diag-watch-only');
+const diagFlagsWrap = byId('diag-flags');
+const diagFlagList = byId('diag-flag-list');
+let diagPrefs: DiagLivePrefs = loadDiagLivePrefs();
+dwarf.setDiagPrefs(diagPrefs);
+
+function persistDiagPrefs(): void {
+  saveDiagLivePrefs(diagPrefs);
+  dwarf.setDiagPrefs(diagPrefs);
+  cliLog(
+    diagPrefs.watchOnly
+      ? 'diag: watch-only ON (camera commands gated)'
+      : 'diag: watch-only OFF (normal camera commands)',
+    'warn',
+  );
+}
+
+function syncDiagFlagsUi(): void {
+  diagWatchOnly.checked = diagPrefs.watchOnly;
+  diagFlagsWrap.classList.toggle('hidden', !diagPrefs.watchOnly);
+  diagFlagsWrap.hidden = !diagPrefs.watchOnly;
+  diagFlagList.innerHTML = '';
+  if (!diagPrefs.watchOnly) return;
+  for (const flag of DIAG_CMD_FLAGS) {
+    const row = document.createElement('div');
+    row.className = 'diag-flag-row';
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!diagPrefs.flags[flag];
+    cb.onchange = () => {
+      diagPrefs.flags[flag] = cb.checked;
+      persistDiagPrefs();
+    };
+    label.append(cb, document.createTextNode(` ${DIAG_FLAG_LABELS[flag]}`));
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'button';
+    sendBtn.textContent = t('settings.diag.sendNow');
+    sendBtn.onclick = () =>
+      run(async () => {
+        if (!dwarf.connected) throw new Error('Nicht verbunden');
+        cliLog(`diag probe: ${DIAG_FLAG_LABELS[flag]}…`, 'warn');
+        cliLog(await dwarf.runDiagProbe(flag as DiagCmdFlag), 'info');
+        await logStream('tele');
+      });
+    row.append(label, sendBtn);
+    diagFlagList.append(row);
+  }
+}
+
+diagWatchOnly.onchange = () => {
+  diagPrefs.watchOnly = diagWatchOnly.checked;
+  if (diagPrefs.watchOnly) {
+    // Frischer Watch-Only-Start: alle Flags aus, User schaltet gezielt zu.
+    for (const flag of DIAG_CMD_FLAGS) diagPrefs.flags[flag] = false;
+  } else {
+    for (const flag of DIAG_CMD_FLAGS) diagPrefs.flags[flag] = true;
+  }
+  persistDiagPrefs();
+  syncDiagFlagsUi();
+};
+syncDiagFlagsUi();
+
 uiTheme.onchange = () => {
   applyTheme(uiTheme.value as Theme);
-  cliLog(`Darstellung: ${uiTheme.value}`, 'info');
+  cliLog(tef('cli.theme', { theme: uiTheme.value }), 'info');
 };
 
 uiLang.onchange = () => {
@@ -342,14 +677,41 @@ uiLang.onchange = () => {
   liveToggle.textContent = liveOn ? t('live.stop') : t('live.start');
   if (!liveOn) liveStatus.textContent = t('live.none');
   if (!dwarf.connected) byId('status').textContent = t('status.disconnected');
-  cliLog(`Sprache: ${uiLang.value}`, 'ok');
+  syncCamLabels();
+  syncShutterUi();
+  syncDiagFlagsUi();
+  cliLog(tef('cli.lang', { lang: uiLang.value }), 'ok');
 };
 
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
   if (uiTheme.value === 'system') applyTheme('system');
 });
 
-byId('photo').onclick = () => run(() => dwarf.takePhoto());
+const photoBtn = byId<HTMLButtonElement>('photo');
+const shutterHint = byId('shutter-hint');
+
+function syncShutterUi(): void {
+  const capturing = dwarf.isCapturing;
+  const count = camState[camTarget].count;
+  photoBtn.classList.toggle('is-capturing', capturing);
+  if (capturing) shutterHint.textContent = t('photo.stackStop');
+  else if (count <= 1) shutterHint.textContent = t('photo.hint');
+  else shutterHint.textContent = t('photo.stackStart');
+}
+
+photoBtn.onclick = () =>
+  run(async () => {
+    const irIndex = Number(filter.value);
+    const result = await dwarf.shutter(camTarget, irIndex);
+    syncShutterUi();
+    if (result === 'photo') {
+      cliLog(tef('cli.shutterPhoto', { cam: camTarget === 'tele' ? 'T' : 'W' }), 'ok');
+    } else if (result === 'stack-start') {
+      cliLog(tef('cli.shutterStackStart', { count: camState[camTarget].count }), 'ok');
+    } else {
+      cliLog(te('cli.shutterStackStop'), 'warn');
+    }
+  });
 byId('focus').onclick = () => run(() => dwarf.autoFocus());
 byId('stop-move').onclick = () => stopMoveUi();
 
@@ -565,63 +927,183 @@ transferFetchBtn.onclick = () => run(() => fetchSelectedRemote());
 syncFetchButton();
 
 type CamTarget = 'tele' | 'wide';
+
+interface CamUiState {
+  auto: boolean;
+  expStep: number;
+  gainStep: number;
+  count: number;
+}
+
+const camState: Record<CamTarget, CamUiState> = {
+  tele: {
+    auto: true,
+    expStep: Math.max(0, TELE_DEFAULT_EXP_STEP),
+    gainStep: Math.max(0, DEFAULT_GAIN_STEP),
+    count: COUNT_DEFAULT,
+  },
+  wide: {
+    auto: true,
+    expStep: Math.max(0, WIDE_DEFAULT_EXP_STEP),
+    gainStep: Math.max(0, WIDE_DEFAULT_GAIN_STEP),
+    count: 1,
+  },
+};
+
 let camTarget: CamTarget = 'tele';
 
 const autoParams = byId<HTMLInputElement>('auto-params');
 const exposure = byId<HTMLInputElement>('exposure');
 const gain = byId<HTMLInputElement>('gain');
+const countInput = byId<HTMLInputElement>('count');
 const filter = byId<HTMLSelectElement>('filter');
+const filterRow = byId('filter-row');
 const expVal = byId('exp-val');
 const gainVal = byId('gain-val');
+const countVal = byId('count-val');
+const estTime = byId('est-time');
+const expAutoBtn = byId<HTMLButtonElement>('exp-auto');
 
-function syncManualEnabled(): void {
-  const manual = !autoParams.checked;
-  exposure.disabled = !manual;
-  gain.disabled = !manual;
-  // Filter bleibt bedienbar (Tele); bei Wide ausgegraut.
+function clampStep(step: number, max: number): number {
+  return Math.max(0, Math.min(max, step));
+}
+
+function clampCount(n: number): number {
+  return Math.max(COUNT_MIN, Math.min(COUNT_MAX, Math.round(n)));
+}
+
+function syncCamLabels(): void {
+  const state = camState[camTarget];
+  const exps = exposuresFor(camTarget);
+  const exp = exps[clampStep(state.expStep, exps.length - 1)]!;
+  const g = GAINS[clampStep(state.gainStep, GAINS.length - 1)]!;
+  expVal.textContent = state.auto ? 'Auto' : exp.label;
+  gainVal.textContent = g.label;
+  countVal.textContent = String(state.count);
+  const seconds = estimateCaptureSeconds(exp.seconds, state.count, state.auto);
+  estTime.textContent = `${t('est.time')}: ${formatEstimatedTime(seconds)}`;
+  expAutoBtn.classList.toggle('active', state.auto);
+}
+
+function syncCamControlsFromState(): void {
+  const state = camState[camTarget];
+  const exps = exposuresFor(camTarget);
+  exposure.max = String(exps.length - 1);
+  exposure.value = String(clampStep(state.expStep, exps.length - 1));
+  gain.max = String(GAINS.length - 1);
+  gain.value = String(clampStep(state.gainStep, GAINS.length - 1));
+  countInput.value = String(state.count);
+  autoParams.checked = state.auto;
+  // Slider bleiben immer bedienbar — Verschieben schaltet Auto aus.
+  exposure.disabled = false;
+  gain.disabled = false;
+  filterRow.classList.toggle('hidden', camTarget === 'wide');
   filter.disabled = camTarget === 'wide';
+  dwarf.setShotCountLocal(state.count);
+  syncCamLabels();
+  syncShutterUi();
+}
+
+function applyCamTarget(next: CamTarget): void {
+  camTarget = next;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cam-target]')) {
+    b.classList.toggle('active', b.dataset['camTarget'] === camTarget);
+  }
+  syncCamControlsFromState();
 }
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-cam-target]')) {
   button.addEventListener('click', () => {
-    camTarget = button.dataset['camTarget'] as CamTarget;
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cam-target]')) {
-      b.classList.toggle('active', b.dataset['camTarget'] === camTarget);
-    }
-    syncManualEnabled();
+    applyCamTarget(button.dataset['camTarget'] as CamTarget);
   });
 }
 
 autoParams.onchange = () =>
   run(async () => {
-    if (autoParams.checked) {
+    const state = camState[camTarget];
+    state.auto = autoParams.checked;
+    if (state.auto) {
       await dwarf.setAutoParams(camTarget);
     } else {
       await dwarf.setExposureMode(camTarget, 1);
+      const exps = exposuresFor(camTarget);
+      const exp = exps[clampStep(state.expStep, exps.length - 1)]!;
+      const g = GAINS[clampStep(state.gainStep, GAINS.length - 1)]!;
+      await dwarf.setExposure(camTarget, exp.value);
+      await dwarf.setGain(camTarget, g.value);
     }
-    syncManualEnabled();
+    syncCamControlsFromState();
   });
 
+expAutoBtn.onclick = () => {
+  autoParams.checked = true;
+  autoParams.dispatchEvent(new Event('change'));
+};
+
 exposure.oninput = () => {
-  expVal.textContent = exposure.value;
+  const state = camState[camTarget];
+  state.expStep = Number(exposure.value);
+  state.auto = false;
+  autoParams.checked = false;
+  syncCamLabels();
 };
 exposure.onchange = () =>
   run(async () => {
-    await dwarf.setExposureMode(camTarget, 1);
-    await dwarf.setExposure(camTarget, Number(exposure.value));
+    const state = camState[camTarget];
+    state.expStep = Number(exposure.value);
+    state.auto = false;
     autoParams.checked = false;
-    syncManualEnabled();
+    const exps = exposuresFor(camTarget);
+    const exp = exps[clampStep(state.expStep, exps.length - 1)]!;
+    await dwarf.setExposureMode(camTarget, 1);
+    await dwarf.setExposure(camTarget, exp.value);
+    syncCamControlsFromState();
   });
 
 gain.oninput = () => {
-  gainVal.textContent = gain.value;
+  const state = camState[camTarget];
+  state.gainStep = Number(gain.value);
+  state.auto = false;
+  autoParams.checked = false;
+  syncCamLabels();
 };
 gain.onchange = () =>
   run(async () => {
-    await dwarf.setExposureMode(camTarget, 1);
-    await dwarf.setGain(camTarget, Number(gain.value));
+    const state = camState[camTarget];
+    state.gainStep = Number(gain.value);
+    state.auto = false;
     autoParams.checked = false;
-    syncManualEnabled();
+    const g = GAINS[clampStep(state.gainStep, GAINS.length - 1)]!;
+    await dwarf.setExposureMode(camTarget, 1);
+    await dwarf.setGain(camTarget, g.value);
+    syncCamControlsFromState();
+  });
+
+function applyCount(raw: number): void {
+  const state = camState[camTarget];
+  state.count = clampCount(raw);
+  countInput.value = String(state.count);
+  dwarf.setShotCountLocal(state.count);
+  syncCamLabels();
+  syncShutterUi();
+}
+
+countInput.oninput = () => applyCount(Number(countInput.value));
+countInput.onchange = () =>
+  run(async () => {
+    applyCount(Number(countInput.value));
+    await dwarf.setBurstCount(camTarget, camState[camTarget].count);
+  });
+
+byId<HTMLButtonElement>('count-dec').onclick = () =>
+  run(async () => {
+    applyCount(camState[camTarget].count - 1);
+    await dwarf.setBurstCount(camTarget, camState[camTarget].count);
+  });
+byId<HTMLButtonElement>('count-inc').onclick = () =>
+  run(async () => {
+    applyCount(camState[camTarget].count + 1);
+    await dwarf.setBurstCount(camTarget, camState[camTarget].count);
   });
 
 filter.onchange = () =>
@@ -629,7 +1111,7 @@ filter.onchange = () =>
     await dwarf.setFilter(Number(filter.value));
   });
 
-syncManualEnabled();
+syncCamControlsFromState();
 
 let focusHolding = false;
 

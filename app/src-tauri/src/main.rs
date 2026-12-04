@@ -1,10 +1,12 @@
 // Kein Konsolenfenster in der Release-Version unter Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_bridge;
 mod liveview;
 mod thumbnail;
 mod transfer;
 
+use ai_bridge::AiBridgeState;
 use liveview::LiveviewState;
 use tauri::State;
 use thumbnail::StackThumb;
@@ -24,6 +26,19 @@ async fn liveview_stop(state: State<'_, LiveviewState>) -> Result<(), String> {
 #[tauri::command]
 async fn liveview_port(state: State<'_, LiveviewState>) -> Result<Option<u16>, String> {
     liveview::port(&state)
+}
+
+#[tauri::command]
+async fn liveview_status(
+    state: State<'_, LiveviewState>,
+    camera: String,
+) -> Result<liveview::StreamStatus, String> {
+    liveview::status(&state, &camera)
+}
+
+#[tauri::command]
+async fn liveview_restart(state: State<'_, LiveviewState>, camera: String) -> Result<(), String> {
+    liveview::restart(&state, &camera)
 }
 
 #[tauri::command]
@@ -75,20 +90,70 @@ async fn local_pick_dir() -> Result<String, String> {
         .map_err(|e| format!("Interner Fehler: {e}"))?
 }
 
+#[tauri::command]
+fn ai_bridge_port() -> u16 {
+    ai_bridge::AI_PORT
+}
+
+#[tauri::command]
+fn ai_bridge_update(
+    state: State<'_, AiBridgeState>,
+    connected: bool,
+    host: String,
+    battery: Option<f64>,
+    temperature: Option<f64>,
+    live: bool,
+    status_text: String,
+) {
+    ai_bridge::update_status(
+        &state,
+        connected,
+        host,
+        battery,
+        temperature,
+        live,
+        status_text,
+    );
+}
+
+#[tauri::command]
+fn ai_bridge_log(state: State<'_, AiBridgeState>, level: String, text: String, t: String) {
+    ai_bridge::append_log(&state, level, text, t);
+}
+
+#[tauri::command]
+fn ai_bridge_clear_log(state: State<'_, AiBridgeState>) {
+    ai_bridge::clear_log(&state);
+}
+
 fn main() {
+    let ai = AiBridgeState::default();
+    if let Err(e) = ai.start_server() {
+        eprintln!("AI-Bridge: {e}");
+    } else {
+        eprintln!("AI-Bridge: http://127.0.0.1:{}/status", ai_bridge::AI_PORT);
+    }
+
     tauri::Builder::default()
         .manage(LiveviewState::default())
+        .manage(ai)
         .invoke_handler(tauri::generate_handler![
             liveview_start,
             liveview_stop,
             liveview_port,
+            liveview_status,
+            liveview_restart,
             stack_latest_thumbnail,
             transfer_list,
             transfer_download,
             transfer_download_to,
             local_list,
             local_home,
-            local_pick_dir
+            local_pick_dir,
+            ai_bridge_port,
+            ai_bridge_update,
+            ai_bridge_log,
+            ai_bridge_clear_log
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Start der App");

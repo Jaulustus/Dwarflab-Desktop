@@ -1,5 +1,22 @@
-import { Command, DeviceType, DwarfClient } from '@alikh/dwarflab-sdk';
+import {
+  Command,
+  DeviceType,
+  DwarfClient,
+  ParamCamera,
+  ParamSection,
+  ShootingTech,
+  packParamId,
+} from '@alikh/dwarflab-sdk';
+import {
+  type DiagCmdFlag,
+  type DiagLivePrefs,
+  diagAllows,
+  loadDiagLivePrefs,
+} from './diag-live';
 import { assertReplyOk, formatAstroState, formatDwarfError } from './dwarf-errors';
+import { te, tef } from './i18n';
+
+export type DeviceCommandLog = (line: string) => void;
 
 const CONNECT_TIMEOUT_MS = 8000;
 /** Max. Auto-Reconnect-Versuche nach unerwartetem Abbruch; danach manuell verbinden. */
@@ -39,6 +56,14 @@ export class DwarfService {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private reconnectBusy = false;
+  /** Letzte gewünschte Bildanzahl (1…999) für Schätzung / Stack. */
+  private shotCount = 30;
+  /** Auslöser: Stack/Burst läuft (Stopp per erneutem Klick). */
+  private capturing = false;
+  /** App-Heartbeat wie offizielle App / dwarflab-viewer — verhindert Idle-Disconnect. */
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private diag: DiagLivePrefs = loadDiagLivePrefs();
+  private commandLog: DeviceCommandLog | null = null;
 
   constructor(private readonly onStatus: (status: DwarfStatus) => void) {}
 
@@ -48,6 +73,85 @@ export class DwarfService {
 
   get connected(): boolean {
     return this.status.connected;
+  }
+
+  get diagPrefs(): DiagLivePrefs {
+    return this.diag;
+  }
+
+  setDiagPrefs(prefs: DiagLivePrefs): void {
+    this.diag = prefs;
+  }
+
+  setCommandLog(fn: DeviceCommandLog | null): void {
+    this.commandLog = fn;
+  }
+
+  /** true = Watch-Only und Flag aus → Befehl unterdrücken. */
+  private allows(flag: DiagCmdFlag): boolean {
+    return diagAllows(this.diag, flag);
+  }
+
+  private logCmd(line: string): void {
+    this.commandLog?.(line);
+  }
+
+  private cmdLabel(cmd: Command): string {
+    return (Command as unknown as Record<number, string>)[cmd] ?? `cmd:${cmd}`;
+  }
+
+  private summarizeReply(reply: unknown): string {
+    if (reply == null) return 'null';
+    if (typeof reply !== 'object') return String(reply);
+    const r = reply as Record<string, unknown>;
+    if ('code' in r) return `code=${String(r.code)}`;
+    try {
+      const s = JSON.stringify(reply);
+      return s.length > 140 ? `${s.slice(0, 140)}…` : s;
+    } catch {
+      return '[object]';
+    }
+  }
+
+  /**
+   * sendCommand mit Protokoll.
+   * noWait: wirklich fire-and-forget (SDK-noWait wartet sonst bis zu ~5 s auf null).
+   */
+  private async deviceCommand(
+    cmd: Command,
+    params?: Record<string, unknown>,
+    opts: { noWait?: boolean } = {},
+  ): Promise<unknown> {
+    const client = this.require();
+    const label = this.cmdLabel(cmd);
+    const payload = params ? JSON.stringify(params) : '{}';
+    const t0 = performance.now();
+    this.logCmd(`CMD → ${label} ${payload}`);
+    if (opts.noWait) {
+      void client
+        .sendCommandNoWait(cmd, params)
+        .then((reply) => {
+          const ms = Math.round(performance.now() - t0);
+          this.logCmd(`CMD ← ${label} ${ms}ms ${this.summarizeReply(reply)} (async)`);
+        })
+        .catch((error: unknown) => {
+          const ms = Math.round(performance.now() - t0);
+          const msg = error instanceof Error ? error.message : String(error);
+          this.logCmd(`CMD ✗ ${label} ${ms}ms ${msg} (async)`);
+        });
+      return null;
+    }
+    try {
+      const reply = await client.sendCommand(cmd, params);
+      const ms = Math.round(performance.now() - t0);
+      this.logCmd(`CMD ← ${label} ${ms}ms ${this.summarizeReply(reply)}`);
+      return reply;
+    } catch (error) {
+      const ms = Math.round(performance.now() - t0);
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logCmd(`CMD ✗ ${label} ${ms}ms ${msg}`);
+      throw error;
+    }
   }
 
   async connect(host: string): Promise<void> {
@@ -100,7 +204,7 @@ export class DwarfService {
       this.update({
         connected: true,
         deviceAlert: reconnected
-          ? { text: `Wiederverbunden mit ${this.host}`, level: 'ok' }
+          ? { text: tef('dev.reconnected', { host: this.host }), level: 'ok' }
           : null,
       });
       if (reconnected) {
@@ -115,9 +219,7 @@ export class DwarfService {
       this.update({
         connected: false,
         deviceAlert: {
-          text: this.everConnected
-            ? 'Verbindung unterbrochen (Timeout / Netzwerk) — Auto-Reconnect…'
-            : 'Verbindung fehlgeschlagen (Timeout / Gerät nicht erreichbar)',
+          text: this.everConnected ? te('dev.lost') : te('dev.fail'),
           level: 'error',
         },
       });
@@ -156,11 +258,10 @@ export class DwarfService {
       clearTimeout(timer);
     }
 
-    // Kamera-Modus + Tele/Wide öffnen (H.265), Antworten nicht abwarten — wie dwarflab-viewer.
-    const ignore = () => {};
-    client.sendCommandNoWait(Command.TASK_MANAGER_ENTER_CAMERA, { clientParam: { encodeType: 1 } }).catch(ignore);
-    client.sendCommandNoWait(Command.CAMERA_TELE_OPEN_CAMERA, { rtspEncodeType: 1 }).catch(ignore);
-    client.sendCommandNoWait(Command.CAMERA_WIDE_OPEN_CAMERA, { rtspEncodeType: 1 }).catch(ignore);
+    this.startPing(client);
+    // Keine Kamera-Befehle beim Connect — Auto-Live / startLive macht ensureLiveCameras
+    // einmal sauber. Doppel-OPEN_CAMERA + 5s-Timeouts haben Tele-RTSP (454) nicht geholfen.
+    this.logCmd('connect: WS+ping only (camera cmds deferred to live start)');
   }
 
   private bindNotifyHandlers(client: DwarfClient): void {
@@ -240,6 +341,7 @@ export class DwarfService {
   }
 
   private teardownClient(opts: { keepDesired: boolean }): void {
+    this.stopPing();
     const client = this.client;
     this.client = null;
     if (!opts.keepDesired) {
@@ -250,6 +352,25 @@ export class DwarfService {
       client.focus.stopManualContinuous().catch(() => {});
     }
     client?.disconnect();
+  }
+
+  private startPing(client: DwarfClient): void {
+    this.stopPing();
+    this.pingTimer = setInterval(() => {
+      try {
+        if (!this.client || this.client !== client) return;
+        client.ws.sendRawText('ping');
+      } catch {
+        // ignore
+      }
+    }, 5000);
+  }
+
+  private stopPing(): void {
+    if (this.pingTimer != null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
   }
 
   private clearAutoReconnectTimerOnly(): void {
@@ -282,7 +403,11 @@ export class DwarfService {
     this.update({
       connected: false,
       deviceAlert: {
-        text: `Auto-Reconnect in ${Math.round(delay / 1000)} s (Versuch ${attempt}/${MAX_AUTO_RECONNECT})…`,
+        text: tef('dev.reconnectIn', {
+          sec: Math.round(delay / 1000),
+          n: attempt,
+          max: MAX_AUTO_RECONNECT,
+        }),
         level: 'info',
       },
     });
@@ -307,7 +432,7 @@ export class DwarfService {
       gotoLabel: null,
       stackingLabel: null,
       deviceAlert: {
-        text: `Auto-Reconnect aufgegeben nach ${MAX_AUTO_RECONNECT} Versuchen — bitte manuell verbinden`,
+        text: tef('dev.reconnectGiveUp', { max: MAX_AUTO_RECONNECT }),
         level: 'error',
       },
     });
@@ -325,7 +450,7 @@ export class DwarfService {
     this.reconnectBusy = true;
     this.update({
       deviceAlert: {
-        text: `Auto-Reconnect Versuch ${attempt}/${MAX_AUTO_RECONNECT} mit ${host}…`,
+        text: tef('dev.reconnectTry', { n: attempt, max: MAX_AUTO_RECONNECT, host }),
         level: 'info',
       },
     });
@@ -339,7 +464,7 @@ export class DwarfService {
       this.reconnectAttempt = 0;
       this.update({
         connected: true,
-        deviceAlert: { text: `Wiederverbunden mit ${host}`, level: 'ok' },
+        deviceAlert: { text: tef('dev.reconnected', { host }), level: 'ok' },
       });
       await this.ensureLiveCameras().catch(() => {});
     } catch (error) {
@@ -347,7 +472,7 @@ export class DwarfService {
       this.update({
         connected: false,
         deviceAlert: {
-          text: `Auto-Reconnect ${attempt}/${MAX_AUTO_RECONNECT} fehlgeschlagen: ${raw}`,
+          text: tef('dev.reconnectFail', { n: attempt, max: MAX_AUTO_RECONNECT, msg: raw }),
           level: 'error',
         },
       });
@@ -363,9 +488,73 @@ export class DwarfService {
     }
   }
 
-  async takePhoto(): Promise<void> {
-    const reply = await this.require().cameraTele.takePhoto();
+  async takePhoto(target: 'tele' | 'wide' = 'tele'): Promise<void> {
+    const client = this.require();
+    await client.taskCenter.switchShootingTech(ShootingTech.SINGLE_SHOT);
+    const cam = target === 'tele' ? client.cameraTele : client.cameraWide;
+    const reply = await cam.takePhoto();
     assertReplyOk(reply, 'Foto');
+  }
+
+  get isCapturing(): boolean {
+    return this.capturing;
+  }
+
+  /**
+   * Auslöser wie in der offiziellen App:
+   * Anzahl 1 → Einzelbild; Anzahl > 1 → Live-Stacking Start/Stopp.
+   */
+  async shutter(
+    target: 'tele' | 'wide',
+    irIndex: number,
+  ): Promise<'photo' | 'stack-start' | 'stack-stop'> {
+    const client = this.require();
+    const count = this.shotCount;
+
+    if (this.capturing) {
+      if (target === 'wide') {
+        const reply = await client.astro.stopWideLiveStacking();
+        assertReplyOk(reply, 'Stack stoppen');
+      } else {
+        await this.stopLiveStacking();
+      }
+      this.capturing = false;
+      this.update({
+        stackingLabel: 'Stack: stopped',
+        deviceAlert: { text: te('dev.captureStop'), level: 'info' },
+      });
+      return 'stack-stop';
+    }
+
+    if (count <= 1) {
+      await this.takePhoto(target);
+      this.update({
+        deviceAlert: {
+          text: tef('dev.photoOk', { cam: target === 'tele' ? 'T' : 'W' }),
+          level: 'ok',
+        },
+      });
+      return 'photo';
+    }
+
+    await this.setBurstCount(target, count);
+    await client.taskCenter.switchShootingTech(ShootingTech.STACKING);
+    if (target === 'wide') {
+      const reply = await client.astro.startWideLiveStacking(false);
+      assertReplyOk(reply, 'Live-Stacking starten');
+    } else {
+      await this.startLiveStacking(irIndex);
+    }
+    this.capturing = true;
+    const cam = target === 'tele' ? 'T' : 'W';
+    this.update({
+      stackingLabel: `Stack: running · ${count}`,
+      deviceAlert: {
+        text: tef('dev.stackStart', { count, cam }),
+        level: 'info',
+      },
+    });
+    return 'stack-start';
   }
 
   async autoFocus(): Promise<void> {
@@ -400,53 +589,317 @@ export class DwarfService {
     if (this.client?.connected) await this.client.motor.joystickStop();
   }
 
-  /** cameraType: 0 = Tele, 1 = Wide (SDK ParamsModule). */
+  /** cameraType: 0 = Tele, 1 = Wide (SDK ParamsModule / V3). */
   async setAutoParams(target: 'tele' | 'wide'): Promise<void> {
     const reply = await this.require().params.setAutoParams(target === 'tele' ? 0 : 1);
     assertReplyOk(reply, 'Auto-Parameter');
   }
 
-  /** mode: 0 = Auto, 1 = Manuell (übliche DWARF-Konvention). */
+  /**
+   * Belichtungsmodus. V3 steuert Manual über PARAM_SET_EXPOSURE.mode;
+   * V2-Befehl bleibt best-effort für ältere Firmwares.
+   */
   async setExposureMode(target: 'tele' | 'wide', mode: number): Promise<void> {
     const cam = target === 'tele' ? this.require().cameraTele : this.require().cameraWide;
-    const reply = await cam.setExposureMode(mode);
-    assertReplyOk(reply, 'Belichtungsmodus');
+    await cam.setExposureMode(mode).catch(() => null);
   }
 
-  async setExposure(target: 'tele' | 'wide', value: number): Promise<void> {
-    const cam = target === 'tele' ? this.require().cameraTele : this.require().cameraWide;
-    const reply = await cam.setExposure(value);
+  /**
+   * Belichtung (V3 CAMERA_PARAMS): Firmware-Index, z. B. 111 = 0.5 s.
+   * Offizielle App nutzt PARAM_SET_EXPOSURE (16700), nicht die V2 TELE_SET_EXP.
+   */
+  async setExposure(
+    target: 'tele' | 'wide',
+    value: number,
+    opts: { scene?: 'photo' | 'astro'; mode?: number } = {},
+  ): Promise<void> {
+    if (!this.allows('exposureGain')) {
+      this.logCmd(`diag: skip PARAM_SET_EXPOSURE (${target})`);
+      return;
+    }
+    const scene = opts.scene ?? 'photo';
+    const mode = opts.mode ?? 1; // 1 = manuell (App-Capture)
+    const paramId = packParamId({
+      modeId: scene === 'astro' ? 2 : 1,
+      sectionId: ParamSection.GENERAL,
+      cameraId: target === 'tele' ? ParamCamera.TELE : ParamCamera.WIDE,
+      paramId: 1,
+    });
+    const reply = await this.deviceCommand(Command.PARAM_SET_EXPOSURE, {
+      paramId,
+      mode,
+      value,
+    });
     assertReplyOk(reply, 'Belichtung');
   }
 
-  async setGain(target: 'tele' | 'wide', value: number): Promise<void> {
-    const cam = target === 'tele' ? this.require().cameraTele : this.require().cameraWide;
-    const reply = await cam.setGain(value);
+  /** Gain (V3): Anzeigewert 0…240. */
+  async setGain(
+    target: 'tele' | 'wide',
+    value: number,
+    opts: { scene?: 'photo' | 'astro'; mode?: number } = {},
+  ): Promise<void> {
+    if (!this.allows('exposureGain')) {
+      this.logCmd(`diag: skip PARAM_SET_GAIN (${target})`);
+      return;
+    }
+    const scene = opts.scene ?? 'photo';
+    const mode = opts.mode ?? 1;
+    const paramId = packParamId({
+      modeId: scene === 'astro' ? 2 : 1,
+      sectionId: ParamSection.GENERAL,
+      cameraId: target === 'tele' ? ParamCamera.TELE : ParamCamera.WIDE,
+      paramId: 2,
+    });
+    const reply = await this.deviceCommand(Command.PARAM_SET_GAIN, {
+      paramId,
+      mode,
+      value,
+    });
     assertReplyOk(reply, 'Gain');
   }
 
   /**
+   * Live-Preview sichtbar machen: Photo-Mode + manuelle Belichtung/Gain für T und W.
+   * Ohne V3-PARAM bleibt der RTSP-Stream oft meanY≈1 (Schwarz/Rauschen).
+   */
+  async applyLivePreviewExposure(settings: {
+    teleExpIndex: number;
+    wideExpIndex: number;
+    teleGain: number;
+    wideGain: number;
+    /** false = nur Werte setzen; ein Moduswechsel im laufenden Stream wird vermieden. */
+    switchMode?: boolean;
+  }): Promise<void> {
+    const ignore = () => {};
+    if (settings.switchMode !== false) {
+      if (this.allows('switchShootingMode')) {
+        await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_MODE, { mode: 1 }).catch(ignore);
+      } else {
+        this.logCmd('diag: skip switchShootingMode');
+      }
+      if (this.allows('switchShootingTech')) {
+        await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_TECH, {
+          tech: ShootingTech.SINGLE_SHOT,
+        }).catch(ignore);
+      } else {
+        this.logCmd('diag: skip switchShootingTech');
+      }
+    }
+    if (!this.allows('exposureGain')) {
+      this.logCmd('diag: skip exposure/gain preview');
+      return;
+    }
+    await this.setExposure('tele', settings.teleExpIndex, { scene: 'photo', mode: 1 });
+    await this.setGain('tele', settings.teleGain, { scene: 'photo', mode: 1 });
+    await this.setExposure('wide', settings.wideExpIndex, { scene: 'photo', mode: 1 });
+    await this.setGain('wide', settings.wideGain, { scene: 'photo', mode: 1 });
+  }
+
+  /**
+   * Bildanzahl (Burst/Stack-N). SDK mappt auf nächstes Burst-Gear (3…900);
+   * UI erlaubt 1…999 wie die offizielle App.
+   */
+  async setBurstCount(target: 'tele' | 'wide', shots: number): Promise<void> {
+    const cam = target === 'tele' ? this.require().cameraTele : this.require().cameraWide;
+    await cam.setBurstCount(shots);
+  }
+
+  /**
    * IR-Filter nur Tele. Proto-Feld heißt `value` (SDK-Helper sendet fälschlich `mode`).
-   * Werte laut Community/UI: 0 = VIS, 1 = ASTRO, 2 = DUO.
+   * Werte laut Community/UI: 0 = VIS, 1 = Astro, 2 = Duo-Band (HO).
    */
   async setFilter(value: number): Promise<void> {
     const reply = await this.require().sendCommand(Command.CAMERA_TELE_SET_IRCUT, { value });
     assertReplyOk(reply, 'Filter');
   }
 
+  /** Aktuelle Bildanzahl für Stack-Start (lokal gehalten, bis Gerät sie per Notify meldet). */
+  getShotCount(): number {
+    return this.shotCount;
+  }
+
+  setShotCountLocal(count: number): void {
+    this.shotCount = count;
+  }
+
   /** Tele/Wide RTSP (H.265) erneut öffnen — vor Live-Start. */
   async ensureLiveCameras(): Promise<void> {
-    const client = this.require();
     const ignore = () => {};
-    await client
-      .sendCommand(Command.TASK_MANAGER_ENTER_CAMERA, { clientParam: { encodeType: 1 } })
-      .catch(ignore);
-    await client
-      .sendCommand(Command.CAMERA_TELE_OPEN_CAMERA, { rtspEncodeType: 1 })
-      .catch(ignore);
-    await client
-      .sendCommand(Command.CAMERA_WIDE_OPEN_CAMERA, { rtspEncodeType: 1 })
-      .catch(ignore);
+    if (this.allows('enterCamera')) {
+      await this.deviceCommand(Command.TASK_MANAGER_ENTER_CAMERA, {
+        clientParam: { encodeType: 1 },
+      }).catch(ignore);
+    } else this.logCmd('diag: skip ENTER_CAMERA');
+    if (this.allows('switchShootingMode')) {
+      await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_MODE, { mode: 1 }).catch(ignore);
+    } else this.logCmd('diag: skip switchShootingMode');
+    if (this.allows('switchShootingTech')) {
+      await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_TECH, {
+        tech: ShootingTech.SINGLE_SHOT,
+      }).catch(ignore);
+    } else this.logCmd('diag: skip switchShootingTech');
+    if (this.allows('openCameraTele')) {
+      await this.deviceCommand(Command.CAMERA_TELE_OPEN_CAMERA, { rtspEncodeType: 1 }).catch(ignore);
+      // Kick bewusst später (nach Proxy/T-Connect) — vor dem Proxy half derselbe Wert nicht.
+    } else this.logCmd('diag: skip OPEN_CAMERA T');
+    if (this.allows('openCameraWide')) {
+      await this.deviceCommand(Command.CAMERA_WIDE_OPEN_CAMERA, { rtspEncodeType: 1 }).catch(ignore);
+    } else this.logCmd('diag: skip OPEN_CAMERA W');
+    await this.tuneLiveStreams().catch(ignore);
+  }
+
+  /**
+   * Tele-RTSP anschubsen. Log 18:39: 108→111 sofort zurück = weiter 454;
+   * manueller Sprung auf 69 (und dort lassen) während T connected = Live.
+   * Deshalb: großer Delta, Pause, dann Ziel — oder nur Ziel wenn schon geprimed.
+   */
+  async kickTeleRtsp(
+    expIndex = 111,
+    gain = 120,
+    opts?: { alreadyPrimed?: boolean },
+  ): Promise<void> {
+    if (!this.allows('exposureGain')) {
+      this.logCmd('diag: skip tele RTSP kick (exposure/gain)');
+      return;
+    }
+    // ~14 Tele-Schritte: 111 (0.5s) → 69 (1/50) — wie der erfolgreiche Slider.
+    const wake = expIndex >= 42 ? expIndex - 42 : Math.min(150, expIndex + 42);
+    if (opts?.alreadyPrimed) {
+      this.logCmd(`tele RTSP settle: → ${expIndex} (gain ${gain})`);
+      await this.setExposure('tele', expIndex, { scene: 'photo', mode: 1 });
+      await this.setGain('tele', gain, { scene: 'photo', mode: 1 });
+      return;
+    }
+    this.logCmd(`tele RTSP nudge: ${wake} → dwell → ${expIndex} (gain ${gain})`);
+    await this.setExposure('tele', wake, { scene: 'photo', mode: 1 });
+    await new Promise((r) => setTimeout(r, 750));
+    await this.setExposure('tele', expIndex, { scene: 'photo', mode: 1 });
+    await this.setGain('tele', gain, { scene: 'photo', mode: 1 });
+  }
+
+  /**
+   * RTSP-Routen neu publizieren (Firmware droppt oft /ch0 nach Ops).
+   * Wie dwarflab-viewer rearmCameraRoutes.
+   */
+  async rearmStreams(which: 'tele' | 'wide' | 'both' = 'both'): Promise<string> {
+    const ignore = () => {};
+    const open = async (label: string, flag: DiagCmdFlag, cmd: Command): Promise<string> => {
+      if (!this.allows(flag)) {
+        this.logCmd(`diag: skip OPEN_CAMERA ${label}`);
+        return `OPEN_CAMERA ${label}: skipped (diag)`;
+      }
+      try {
+        const reply = (await this.deviceCommand(cmd, { rtspEncodeType: 1 })) as {
+          code?: number;
+        } | null;
+        return `OPEN_CAMERA ${label}: code ${reply?.code ?? 0}`;
+      } catch (error) {
+        return `OPEN_CAMERA ${label}: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    };
+    const jobs: Promise<string>[] = [];
+    if (which === 'tele' || which === 'both') {
+      jobs.push(open('T', 'openCameraTele', Command.CAMERA_TELE_OPEN_CAMERA));
+    }
+    if (which === 'wide' || which === 'both') {
+      jobs.push(open('W', 'openCameraWide', Command.CAMERA_WIDE_OPEN_CAMERA));
+    }
+    const report = await Promise.all(jobs);
+    if (which === 'tele' || which === 'both') {
+      await this.kickTeleRtsp().catch(ignore);
+    }
+    await this.tuneLiveStreams().catch(ignore);
+    return report.join(' · ');
+  }
+
+  /**
+   * Preview-Qualität best-effort (fire-and-forget).
+   * SET_RTSP_BITRATE weggelassen: am Gerät oft 5s-Timeout ohne Nutzen, blockierte früher den Start.
+   */
+  private async tuneLiveStreams(): Promise<void> {
+    if (!this.allows('streamTune')) {
+      this.logCmd('diag: skip bitrate/preview quality');
+      return;
+    }
+    await this.deviceCommand(
+      Command.CAMERA_TELE_SET_PREVIEW_QUALITY,
+      { level: 0, quality: 100 },
+      { noWait: true },
+    );
+    await this.deviceCommand(
+      Command.CAMERA_WIDE_SET_PREVIEW_QUALITY,
+      { level: 0, quality: 100 },
+      { noWait: true },
+    );
+  }
+
+  /**
+   * Einzelnen Diagnose-Befehl jetzt senden (Watch-Only-Probe).
+   * Umgeht die Flag-Sperre bewusst — der User hat den Schalter betätigt.
+   */
+  async runDiagProbe(flag: DiagCmdFlag): Promise<string> {
+    const ignoreMsg = (error: unknown) =>
+      error instanceof Error ? error.message : String(error);
+    try {
+      switch (flag) {
+        case 'enterCamera':
+          await this.deviceCommand(Command.TASK_MANAGER_ENTER_CAMERA, {
+            clientParam: { encodeType: 1 },
+          });
+          return 'ENTER_CAMERA sent';
+        case 'switchShootingMode':
+          await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_MODE, { mode: 1 });
+          return 'switchShootingMode(1) sent';
+        case 'switchShootingTech':
+          await this.deviceCommand(Command.TASK_MANAGER_SWITCH_SHOOTING_TECH, {
+            tech: ShootingTech.SINGLE_SHOT,
+          });
+          return 'switchShootingTech(SINGLE_SHOT) sent';
+        case 'openCameraTele':
+          await this.deviceCommand(Command.CAMERA_TELE_OPEN_CAMERA, { rtspEncodeType: 1 });
+          return 'OPEN_CAMERA T sent';
+        case 'openCameraWide':
+          await this.deviceCommand(Command.CAMERA_WIDE_OPEN_CAMERA, { rtspEncodeType: 1 });
+          return 'OPEN_CAMERA W sent';
+        case 'exposureGain': {
+          const paramExp = packParamId({
+            modeId: 1,
+            sectionId: ParamSection.GENERAL,
+            cameraId: ParamCamera.TELE,
+            paramId: 1,
+          });
+          const paramGain = packParamId({
+            modeId: 1,
+            sectionId: ParamSection.GENERAL,
+            cameraId: ParamCamera.TELE,
+            paramId: 2,
+          });
+          await this.deviceCommand(Command.PARAM_SET_EXPOSURE, {
+            paramId: paramExp,
+            mode: 1,
+            value: 111,
+          });
+          await this.deviceCommand(Command.PARAM_SET_GAIN, {
+            paramId: paramGain,
+            mode: 1,
+            value: 120,
+          });
+          return 'exposure/gain T (0.5s / 120) sent';
+        }
+        case 'streamTune':
+          await this.deviceCommand(
+            Command.CAMERA_TELE_SET_PREVIEW_QUALITY,
+            { level: 0, quality: 100 },
+            { noWait: true },
+          );
+          return 'preview quality (tele) sent';
+        default:
+          return `unknown flag ${flag as string}`;
+      }
+    } catch (error) {
+      return `${flag}: ${ignoreMsg(error)}`;
+    }
   }
 
   async setLocation(lon: number, lat: number, altitude?: number): Promise<void> {
@@ -522,6 +975,7 @@ export class DwarfService {
   async stopLiveStacking(): Promise<void> {
     const reply = await this.require().sendCommand(Command.ASTRO_STOP_CAPTURE_RAW_LIVE_STACKING);
     assertReplyOk(reply, 'Live-Stacking stoppen');
+    this.capturing = false;
   }
 
   private handleOpNotify(

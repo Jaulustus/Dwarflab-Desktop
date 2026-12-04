@@ -37,6 +37,12 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Akkustand blieb beim Test leer
 - MSI noch nicht gebaut (Tauri braucht dafür das WiX-Werkzeug)
 
+## Kamera-Parameter Live (Stand 04.12.2026)
+- Tabellen in `camera-params.ts` (D3, aus dwarf_python_api MIT + App-Screenshots)
+- Belichtung Tele 1/10000…120 s, Weit …90 s (Firmware-Index); Gain 0…240 (Anzeigewert)
+- Anzahl 1…999 + geschätzte Zeit; `setBurstCount` an Gerät
+- Filter: VIS / Astro / Duo-Band (HO), nur Tele
+
 ## Livebild (Stand 04.12.2026)
 - Rust-Proxy: RTSP H.265 → `http://127.0.0.1:47829/tele|wide` (Vorlage dwarflab-viewer, MIT)
 - Frontend: jmuxer + MSE; Stacker: `stacked_thumbnail.jpg` per Rust-HTTP
@@ -57,10 +63,22 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 
 ## Verbindung (Stand 04.12.2026)
 - Connect/Disconnect als Umschalter (nur ein Button sichtbar)
-- Timeouts / Verbindungsabbrüche → Protokoll (Einstellungen)
+- Nach Verbinden startet Live automatisch; „Live stoppen“ zum Pausieren
+- Timeouts / Verbindungsabbrüche → Protokoll (Live rechts + Einstellungen)
 - Auto-Reconnect nur nach unerwartetem Abbruch (nicht nach manuellem Trennen), max. 3 Versuche, danach manuell; bei Erfolg Tele/WW erneut öffnen
+
+## AI-Bridge (Stand 04.12.2026)
+- Lokal `http://127.0.0.1:47830` — nur localhost
+- `GET /status` JSON (verbunden, Host, Akku, Temp, Live, Statustext)
+- `GET /log` / `GET /log.txt` — Protokollzeilen
+- `GET /health` — `{ok:true}`
+
+## Offizielle App (Referenz)
+- Inventar aus Screenshots (Einstellungen + Atlas): `docs/offizielle-app-ui.md`
+- Enthält Abgleich „offiziell vs. Desktop“ und vorgeschlagene nächste Schritte
 
 ## Noch offen
 - Livebild, Stacker, Atlas/GoTo/Kalibrierung am Gerät verifizieren; ggf. Software-H.265-Fallback
+- Funktionen laut `offizielle-app-ui.md` nachziehen (Anzahl/Zeit, Fokusposition, Katalog/FOV, …)
 - WLAN-Einrichtung per Bluetooth
 - Installer: MSI (Windows), DMG (Mac)
