@@ -76,8 +76,7 @@ Dwarflab-Desktop/
 │   ├── src/             TypeScript UI + dwarf.ts (einzige SDK-Stelle)
 │   └── src-tauri/       Rust: RTSP-Proxy, Stack-Thumbnail, später BLE
 ├── docs/                Notizen, Prompt
-├── app-electron/        alter Stand — nicht weiterentwickeln
-└── referenzen/          fremde Projekte (nur lokal, nicht im Repo)
+└── app-electron/        alter Stand — nicht weiterentwickeln
 ```
 
 | Schicht | Rolle |
@@ -148,7 +147,7 @@ Issues und PRs sind willkommen — besonders zu Liveview, Kameraparametern und A
 
 1. Fork → Branch → PR  
 2. Nur in `app/` entwickeln  
-3. `referenzen/` nicht committen (lokal zum Nachlesen)
+3. `npm run typecheck` vor dem PR
 
 ---
 
