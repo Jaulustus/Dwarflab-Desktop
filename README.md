@@ -12,7 +12,6 @@
 
 <p align="center">
   <a href="#features">Features</a> ·
-  <a href="#zielbild">Zielbild</a> ·
   <a href="#technik">Technik</a> ·
   <a href="#schnellstart">Schnellstart</a> ·
   <a href="#roadmap">Roadmap</a> ·
@@ -69,43 +68,6 @@ Deshalb: **Tauri 2** — schlanke native Hülle, Rust dort wo die Webview nicht 
 
 ---
 
-## Zielbild
-
-Die folgenden Aufnahmen stammen aus der **offiziellen DWARF-App** und zeigen, welche Erlebnisse wir auf dem Desktop abbilden wollen — nicht 1:1 als Handy-Klon, sondern als klare Desktop-Arbeitsfläche.
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/01-home.png" alt="Startseite mit Gerät, Akku und Speicher" />
-      <p align="center"><sub>Start: Gerät, Akku, Speicher, Einstieg in Foto</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/02-live-shutter.jpg" alt="Livebild mit Joystick und Auslöser" />
-      <p align="center"><sub>Live: Joystick, Fokus, Auslöser, Statusleiste</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/03-menu.jpg" alt="Seitenmenü mit Himmelsfinder und EQ-Modus" />
-      <p align="center"><sub>Menü: Himmelsfinder, EQ-Modus, Kurven, Darkframe</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/04-camera-settings.jpg" alt="Kameraeinstellungen Tele und Weitwinkel" />
-      <p align="center"><sub>Kamera: Tele / Weit, Filter, Belichtung, Auto-Parameter</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/screenshots/05-modes.jpg" alt="Moduswahl Deep Sky Sonnensystem und mehr" width="70%" />
-      <p><sub>Modi: Allgemein, Deep Sky, Sonnensystem, Milchstraße, Sternspuren, Auto-Capture, Pano</sub></p>
-    </td>
-  </tr>
-</table>
-
-<p align="center"><em>Screenshots: offizielle DWARFLAB-App — nur als Funktionsreferenz.</em></p>
-
----
-
 ## Technik
 
 ```
@@ -113,7 +75,7 @@ Dwarflab-Desktop/
 ├── app/                 ← hier wird entwickelt (Tauri 2)
 │   ├── src/             TypeScript UI + dwarf.ts (einzige SDK-Stelle)
 │   └── src-tauri/       Rust: RTSP-Proxy, Stack-Thumbnail, später BLE
-├── docs/                Notizen, Prompt, Screenshots
+├── docs/                Notizen, Prompt
 ├── app-electron/        alter Stand — nicht weiterentwickeln
 └── referenzen/          fremde Projekte (nur lokal, nicht im Repo)
 ```
