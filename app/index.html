@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>DWARF Control</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <h1>DWARF Control</h1>
+
+    <section>
+      <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
+      <button id="connect">Verbinden</button>
+      <button id="disconnect">Trennen</button>
+    </section>
+
+    <p id="status">Nicht verbunden</p>
+
+    <section>
+      <button id="photo">Foto</button>
+      <button id="focus">Autofokus</button>
+    </section>
+
+    <section class="pad">
+      <button data-angle="90" class="up">▲</button>
+      <button data-angle="180" class="left">◀</button>
+      <button data-angle="0" class="right">▶</button>
+      <button data-angle="270" class="down">▼</button>
+    </section>
+
+    <p id="message" role="alert"></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

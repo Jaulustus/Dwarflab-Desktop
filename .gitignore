@@ -1,0 +1,66 @@
+# Fremde Referenzprojekte (nur lokal zum Nachlesen, eigene Repos)
+referenzen/
+
+# Abhängigkeiten
+node_modules/
+
+# Frontend-Build (Vite)
+dist/
+dist-ssr/
+*.local
+
+# Tauri / Rust
+**/src-tauri/target/
+**/src-tauri/gen/
+target/
+
+# Electron-Altstand
+app-electron/out/
+app-electron/dist/
+
+# Logs & Caches
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm
+.cache/
+.vite/
+.turbo/
+*.tsbuildinfo
+
+# Umgebungsvariablen / Geheimnisse
+.env
+.env.*
+!.env.example
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Betriebssystem
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Installer / Pakete
+*.msi
+*.dmg
+*.exe
+*.AppImage
+*.deb
+*.rpm
+# Ausnahme: bewusst eingecheckte Hilfsprogramme nicht vorgesehen
+
+# Test / Coverage
+coverage/
+.nyc_output/
