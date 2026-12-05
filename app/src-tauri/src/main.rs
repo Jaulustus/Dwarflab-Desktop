@@ -181,6 +181,8 @@ fn update_relaunch_current() -> Result<(), String> {
 }
 
 fn main() {
+    updater::cleanup_stale_binaries();
+
     let ai = AiBridgeState::default();
     if let Err(e) = ai.start_server() {
         eprintln!("AI-Bridge: {e}");

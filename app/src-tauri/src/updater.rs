@@ -84,6 +84,7 @@ fn ensure_dirs() -> Result<(), String> {
     let root = data_root()?;
     fs::create_dir_all(&root).map_err(|e| format!("Ordner anlegen: {e}"))?;
     fs::create_dir_all(current_dir()?).map_err(|e| format!("current: {e}"))?;
+    cleanup_stale_binaries();
     Ok(())
 }
 
@@ -358,17 +359,121 @@ fn now_unix() -> u64 {
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     if dst.exists() {
-        fs::remove_dir_all(dst)?;
+        clear_dir_best_effort(dst)?;
     }
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let ty = entry.file_type()?;
-        let to = dst.join(entry.file_name());
+        let name = entry.file_name();
+        // Keine .old-Reste ins Backup übernehmen
+        if name.to_string_lossy().ends_with(".old") {
+            continue;
+        }
+        let to = dst.join(&name);
         if ty.is_dir() {
             copy_dir_recursive(&entry.path(), &to)?;
         } else {
             fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Windows sperrt laufende Exes: Löschen schlägt fehl, Umbenennen geht meist.
+fn move_aside(path: &Path) -> io::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let base = path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let stamp = now_unix();
+    let aside = parent.join(format!("{base}.{stamp}.old"));
+    match fs::rename(path, &aside) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            // Falls schon weg / anderer Prozess: als Erfolg behandeln, wenn Ziel fehlt
+            if !path.exists() {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+fn remove_path_best_effort(path: &Path) -> io::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => move_aside(path),
+        Err(e) => {
+            // Windows: oft „Zugriff verweigert“ als Other/os error 5
+            if cfg!(windows) {
+                let _ = move_aside(path);
+                if !path.exists() {
+                    return Ok(());
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+fn clear_dir_best_effort(dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        remove_path_best_effort(&entry.path())?;
+    }
+    // Ordner selbst behalten (current/ bleibt, Inhalt weg / .old)
+    Ok(())
+}
+
+/// Räumt nach Relaunch umbenannte Exes auf (nicht mehr gesperrt).
+pub fn cleanup_stale_binaries() {
+    let Ok(cur) = current_dir() else {
+        return;
+    };
+    let _ = cleanup_old_in_dir(&cur);
+    if let Ok(prev) = previous_dir() {
+        let _ = cleanup_old_in_dir(&prev);
+    }
+    if let Ok(root) = data_root() {
+        let failed = root.join("current-failed");
+        let _ = cleanup_old_in_dir(&failed);
+    }
+}
+
+fn cleanup_old_in_dir(dir: &Path) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            let _ = cleanup_old_in_dir(&path);
+            continue;
+        }
+        if path
+            .file_name()
+            .map(|n| n.to_string_lossy().ends_with(".old"))
+            .unwrap_or(false)
+        {
+            let _ = fs::remove_file(&path);
         }
     }
     Ok(())
@@ -400,8 +505,11 @@ fn install_build_to_current(app_dir: &Path, log: &mut Vec<String>) -> Result<Pat
         copy_dir_recursive(&cur, &prev).map_err(|e| format!("Backup previous: {e}"))?;
     }
 
+    // Nicht remove_dir_all: laufende Exe ist unter Windows gesperrt.
+    // Inhalt best-effort löschen; gesperrte Dateien → *.old umbenennen.
     if cur.exists() {
-        fs::remove_dir_all(&cur).map_err(|e| format!("current leeren: {e}"))?;
+        log.push("current vorbereiten (gesperrte Exe ggf. umbenennen) …".into());
+        clear_dir_best_effort(&cur).map_err(|e| format!("current leeren: {e}"))?;
     }
     fs::create_dir_all(&cur).map_err(|e| e.to_string())?;
 
@@ -411,6 +519,9 @@ fn install_build_to_current(app_dir: &Path, log: &mut Vec<String>) -> Result<Pat
         .to_string_lossy()
         .to_string();
     let exe_dst = cur.join(&exe_name);
+    if exe_dst.exists() {
+        remove_path_best_effort(&exe_dst).map_err(|e| format!("Alte Exe ersetzen: {e}"))?;
+    }
     fs::copy(&exe_src, &exe_dst).map_err(|e| format!("Exe kopieren: {e}"))?;
     log.push(format!("Installiert: {}", exe_dst.display()));
 
@@ -664,14 +775,25 @@ pub fn rollback() -> Result<UpdateApplyResult, String> {
         return Err("Keine vorherige Version unter previous/ gefunden.".into());
     }
 
-    // current beiseite (optional temp), previous → current
+    // current beiseite; bei gesperrter Exe Umbenennen statt Ordner-Move
     let stash = data_root()?.join("current-failed");
     if cur.exists() {
         if stash.exists() {
+            let _ = clear_dir_best_effort(&stash);
             let _ = fs::remove_dir_all(&stash);
         }
-        fs::rename(&cur, &stash).map_err(|e| format!("current sichern: {e}"))?;
-        log.push("Aktuelle Version nach current-failed verschoben.".into());
+        match fs::rename(&cur, &stash) {
+            Ok(()) => log.push("Aktuelle Version nach current-failed verschoben.".into()),
+            Err(_) => {
+                fs::create_dir_all(&stash).map_err(|e| e.to_string())?;
+                copy_dir_recursive(&cur, &stash)
+                    .map_err(|e| format!("current-failed Backup: {e}"))?;
+                clear_dir_best_effort(&cur).map_err(|e| format!("current leeren: {e}"))?;
+                log.push(
+                    "Aktuelle Version kopiert (Ordner-Move blockiert — Exe umbenannt).".into(),
+                );
+            }
+        }
     }
     copy_dir_recursive(&prev, &cur).map_err(|e| format!("Rollback kopieren: {e}"))?;
     log.push("previous → current wiederhergestellt.".into());
