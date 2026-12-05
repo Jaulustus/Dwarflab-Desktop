@@ -642,10 +642,12 @@ Write-Output "registry:$n"
                     log.push(format!("Windows-Anzeigeversion → {version}."));
                 } else if elevate_registry {
                     log.push(
-                        "Windows-Anzeigeversion braucht Admin — UAC-Dialog falls nötig …".into(),
+                        "MSI-Ordner + Anzeigeversion brauchen Admin — UAC-Dialog falls nötig …"
+                            .into(),
                     );
+                    // Registry + Program-Files-Exe auf current synchronisieren (eine aktive Version).
                     let elevate = format!(
-                        r#"Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*,HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq ''Dwarf Desktop'' }} | ForEach-Object {{ Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value ''{ver_ps}'' -Force; Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayIcon -Value ''{exe_ps}'' -Force }}'"#
+                        r#"Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','$ver=''{ver_ps}'';$src=''{exe_ps}'';$paths=@(''HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'',''HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'');Get-ItemProperty $paths -EA SilentlyContinue | Where-Object {{ $_.DisplayName -eq ''Dwarf Desktop'' }} | ForEach-Object {{ Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value $ver -Force; Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayIcon -Value $src -Force; $dst = if ($_.InstallLocation) {{ Join-Path $_.InstallLocation.TrimEnd(''\'') ''dwarf-control.exe'' }} else {{ ''C:\Program Files\Dwarf Desktop\dwarf-control.exe'' }}; Copy-Item -LiteralPath $src -Destination $dst -Force; $lnk=''C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Dwarf Desktop\Dwarf Desktop.lnk''; if (Test-Path $lnk) {{ $sh=New-Object -ComObject WScript.Shell; $s=$sh.CreateShortcut($lnk); $s.TargetPath=$src; $s.WorkingDirectory=(Split-Path $src); $s.IconLocation=\"$src,0\"; $s.Save() }} }}'"#
                     );
                     match run_capture(
                         "powershell",
@@ -653,13 +655,15 @@ Write-Output "registry:$n"
                         None,
                     ) {
                         Ok((0, _)) => {
-                            log.push(format!("Windows-Anzeigeversion → {version} (Admin)."))
+                            log.push(format!(
+                                "Program Files + Anzeigeversion → {version} (Admin)."
+                            ));
                         }
                         Ok(_) => log.push(
-                            "Anzeigeversion unverändert (UAC abgelehnt) — Start geht trotzdem über current/."
+                            "Admin abgelehnt — aktiv bleibt current/; previous/ nur für Rollback."
                                 .into(),
                         ),
-                        Err(e) => log.push(format!("Admin-Registry: {e}")),
+                        Err(e) => log.push(format!("Admin-Sync: {e}")),
                     }
                 } else {
                     log.push(

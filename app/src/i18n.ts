@@ -61,7 +61,7 @@ const STRINGS = {
     'settings.hint': 'Änderungen werden lokal gespeichert.',
     'settings.updates': 'Updates',
     'settings.updates.hint':
-      'Grundversion per MSI (v1). Weitere Updates ziehen Commits von GitHub und bauen die App lokal neu (Git, Node.js, Rust nötig).',
+      'Update ziehen baut neu nach current/ (aktiv). previous/ hält genau eine ältere Kopie für „Vorherige Version“. Die MSI unter Program Files wird bei Admin-Rechten mitgezogen.',
     'settings.updates.unknown': 'Status unbekannt',
     'settings.updates.current': 'Aktuell',
     'settings.updates.available': '{n} Commit(s) verfügbar',
@@ -198,7 +198,7 @@ const STRINGS = {
     'settings.hint': 'Changes are saved locally.',
     'settings.updates': 'Updates',
     'settings.updates.hint':
-      'Base install via MSI (v1). Further updates pull GitHub commits and rebuild locally (needs Git, Node.js, Rust).',
+      'Pull update rebuilds into current/ (active). previous/ keeps exactly one older copy for rollback. With admin rights the MSI folder under Program Files is synced too.',
     'settings.updates.unknown': 'Status unknown',
     'settings.updates.current': 'Up to date',
     'settings.updates.available': '{n} commit(s) available',
