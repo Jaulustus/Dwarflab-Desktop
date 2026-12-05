@@ -7,7 +7,8 @@
 - `docs/` – Notizen
 
 ## Version / Installer / Updates (Stand 05.12.2026)
-- **Grundversion:** `1.0.0` — Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage` (`tauri.conf.json`)
+- **Aktuell:** `1.0.2` (Offline-Karte, Update-Live-Log). Baseline war `1.0.0`. Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage`
+- Release https://github.com/Jaulustus/Dwarflab-Desktop/releases/tag/v1.0.2 — Win+Linux online; Mac-DMG per `docs/cursor-prompt-mac-release.md` anhängen
 - Windows: `cd app && npm run build` → `src-tauri/target/release/bundle/msi/` (+ `dwarf-control.exe`)
 - macOS: Prompt `docs/cursor-prompt-mac-release.md` → DMG
 - Linux: DEB + AppImage (**am Gerät ungetestet**; CI-Build ok 05.12.2026). Ohne Linux-PC:
