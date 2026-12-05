@@ -373,8 +373,10 @@
           <div class="page-card settings-page">
             <h2 data-i18n="settings.title">Einstellungen</h2>
 
-            <section class="settings-block" aria-labelledby="settings-appearance-title">
-              <h3 id="settings-appearance-title" data-i18n="settings.appearance">Darstellung</h3>
+            <details class="settings-block" data-settings-section="appearance" open>
+              <summary>
+                <h3 id="settings-appearance-title" data-i18n="settings.appearance">Darstellung</h3>
+              </summary>
               <label class="setting-row">
                 <span data-i18n="settings.theme">Design</span>
                 <select id="ui-theme" aria-label="Design">
@@ -410,10 +412,12 @@
                 <button type="button" id="brand-apply" data-i18n="settings.brand.apply">Übernehmen</button>
                 <button type="button" id="brand-reset" data-i18n="settings.brand.reset">Standard</button>
               </div>
-            </section>
+            </details>
 
-            <section class="settings-block" aria-labelledby="settings-obs-title">
-              <h3 id="settings-obs-title" data-i18n="settings.obs">OBS</h3>
+            <details class="settings-block" data-settings-section="obs">
+              <summary>
+                <h3 id="settings-obs-title" data-i18n="settings.obs">OBS</h3>
+              </summary>
               <p class="muted settings-hint" data-i18n="settings.obs.hint">
                 Browserquelle in OBS auf die URLs unten. Atlas zeigt nur die Himmelskarte —
                 Standort und Koordinaten bleiben schwarz.
@@ -434,10 +438,12 @@
                 <button type="button" id="obs-copy-live" data-i18n="settings.obs.copyLive">Live-URL kopieren</button>
                 <button type="button" id="obs-copy-atlas" data-i18n="settings.obs.copyAtlas">Atlas-URL kopieren</button>
               </div>
-            </section>
+            </details>
 
-            <section class="settings-block" aria-labelledby="settings-lang-title">
-              <h3 id="settings-lang-title" data-i18n="settings.language">Sprache</h3>
+            <details class="settings-block" data-settings-section="language" open>
+              <summary>
+                <h3 id="settings-lang-title" data-i18n="settings.language">Sprache</h3>
+              </summary>
               <label class="setting-row">
                 <span data-i18n="settings.language">Sprache</span>
                 <select id="ui-lang" aria-label="Language">
@@ -445,10 +451,12 @@
                   <option value="de" data-i18n="settings.lang.de">Deutsch</option>
                 </select>
               </label>
-            </section>
+            </details>
 
-            <section class="settings-block settings-updates" aria-labelledby="settings-updates-title">
-              <h3 id="settings-updates-title" data-i18n="settings.updates">Updates</h3>
+            <details class="settings-block settings-updates" data-settings-section="updates" open>
+              <summary>
+                <h3 id="settings-updates-title" data-i18n="settings.updates">Updates</h3>
+              </summary>
               <p class="muted settings-hint" data-i18n="settings.updates.hint">
                 Grundversion per MSI (v1). Weitere Updates ziehen Commits von GitHub und bauen die App lokal neu
                 (Git, Node.js, Rust nötig).
@@ -477,10 +485,12 @@
                 <span data-i18n="settings.updates.log">Ausgabe</span>
               </label>
               <pre id="update-log" class="update-log" aria-live="polite"></pre>
-            </section>
+            </details>
 
-            <section class="settings-block" aria-labelledby="settings-diag-title">
-              <h3 id="settings-diag-title" data-i18n="settings.diag">Diagnose Live</h3>
+            <details class="settings-block" data-settings-section="diag">
+              <summary>
+                <h3 id="settings-diag-title" data-i18n="settings.diag">Diagnose Live</h3>
+              </summary>
               <p class="muted settings-hint" data-i18n="settings.diag.hint">
                 Laut DWARFLAB muss LIVE in der Handy-App laufen, damit fremde Player Tele sehen.
                 „Nur zuschauen“ sendet keine Kamera-Befehle — nur WS+Ping+RTSP-Proxy.
@@ -495,7 +505,7 @@
                 </p>
                 <div id="diag-flag-list" class="diag-flag-list"></div>
               </div>
-            </section>
+            </details>
 
             <p class="muted settings-hint" data-i18n="settings.hint">Änderungen werden lokal gespeichert.</p>
           </div>

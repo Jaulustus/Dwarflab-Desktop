@@ -795,6 +795,31 @@ uiTheme.value = prefs.theme;
 }
 
 {
+  const KEY = 'dwarf.settingsSections';
+  let saved: Record<string, boolean> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, boolean>;
+  } catch {
+    saved = {};
+  }
+  for (const el of document.querySelectorAll<HTMLDetailsElement>('details.settings-block[data-settings-section]')) {
+    const id = el.dataset['settingsSection'];
+    if (!id) continue;
+    if (Object.prototype.hasOwnProperty.call(saved, id)) {
+      el.open = Boolean(saved[id]);
+    }
+    el.addEventListener('toggle', () => {
+      saved[id] = el.open;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(saved));
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+}
+
+{
   const urls = obsUrls();
   byId<HTMLInputElement>('obs-url-live').value = urls.live;
   byId<HTMLInputElement>('obs-url-atlas').value = urls.atlas;

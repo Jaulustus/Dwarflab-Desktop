@@ -154,6 +154,7 @@ body {
 #view-einstellungen {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -168,18 +169,53 @@ body {
   align-items: stretch;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .settings-page {
   max-width: none;
-  height: fit-content;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .settings-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.settings-block:last-of-type {
+  border-bottom: none;
+}
+
+.settings-block > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+}
+
+.settings-block > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-block > summary::before {
+  content: '▸';
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+  transition: transform 0.15s ease;
+}
+
+.settings-block[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .settings-block h3 {
