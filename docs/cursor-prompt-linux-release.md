@@ -1,5 +1,7 @@
 # Prompt für Cursor unter Linux — Release v1.0.0 (DEB / AppImage)
 
+**Ohne Linux-PC (von Windows):** GitHub Actions `.github/workflows/linux-release.yml` anstoßen **oder** `app/scripts/build-linux-wsl.ps1` (WSL Ubuntu). Dieser Prompt nur, wenn du wirklich auf einer Linux-Maschine/VM arbeitest.
+
 Repo klonen oder öffnen, dann **alles unterhalb der Linie** in den Chat kopieren.
 
 Repo: https://github.com/Jaulustus/Dwarflab-Desktop.git  

@@ -79,7 +79,7 @@
 |---|---|---|
 | **Windows** | `.msi` (+ optional portable `.exe`) | Windows (`cd app && npm run build`) |
 | **macOS** | `.dmg` / `.app` | Mac — see `docs/cursor-prompt-mac-release.md` |
-| **Linux** | `.deb` + `.AppImage` | Linux — see `docs/cursor-prompt-linux-release.md` (**smoke-test pending**) |
+| **Linux** | `.deb` + `.AppImage` | No Linux PC needed: **GitHub Actions** (`.github/workflows/linux-release.yml`) or **WSL** (`app/scripts/build-linux-wsl.ps1`). Untested on device. |
 
 **Baseline:** GitHub Release tag **`v1.0.0`** = first installable build.
 

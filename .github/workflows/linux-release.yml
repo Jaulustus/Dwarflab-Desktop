@@ -1,0 +1,78 @@
+# Linux DEB + AppImage von Windows aus: Workflow hier anstoßen (Actions → Run workflow)
+# oder per Push auf main. Artefakte unter Actions → Artifacts herunterladen.
+name: Linux release packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/linux-release.yml'
+
+concurrency:
+  group: linux-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Linux deps (Tauri)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Ensure version 1.0.0
+        run: node scripts/bump-version.mjs --set 1.0.0
+
+      - name: Tauri build (deb + appimage)
+        run: npm run build
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p ../release/v1.0.0
+          cp -v src-tauri/target/release/bundle/deb/*.deb ../release/v1.0.0/ || true
+          cp -v src-tauri/target/release/bundle/appimage/*.AppImage ../release/v1.0.0/ || true
+          ls -la ../release/v1.0.0/
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dwarf-desktop-linux-v1.0.0
+          path: |
+            release/v1.0.0/*.deb
+            release/v1.0.0/*.AppImage
+          if-no-files-found: error

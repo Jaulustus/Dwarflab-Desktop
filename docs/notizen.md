@@ -10,7 +10,10 @@
 - **Grundversion:** `1.0.0` — Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage` (`tauri.conf.json`)
 - Windows: `cd app && npm run build` → `src-tauri/target/release/bundle/msi/` (+ `dwarf-control.exe`)
 - macOS: Prompt `docs/cursor-prompt-mac-release.md` → DMG
-- Linux: Prompt `docs/cursor-prompt-linux-release.md` → DEB + AppImage (**noch ungetestet**; nur auf Linux-Maschine bauen)
+- Linux: DEB + AppImage (**ungetestet**). Ohne Linux-PC:
+  - **GitHub Actions:** `.github/workflows/linux-release.yml` (Actions → „Linux release packages“ → Run workflow → Artifact laden)
+  - **WSL:** `powershell -ExecutionPolicy Bypass -File app/scripts/build-linux-wsl.ps1`
+  - Prompt falls echte Linux-VM: `docs/cursor-prompt-linux-release.md`
 - GitHub-Release-Tag: `v1.0.0` (Baseline-Installer aller Plattformen)
 - **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version`
 - **Updates in der App (Einstellungen):** Git-Pull wie Mandy — Klon unter LocalAppData/`DwarfDesktop/repo` (Windows) bzw. entspr. `dirs::data_local_dir`, Build, `current/` / `previous/`, Auto-Check 5 Min.
