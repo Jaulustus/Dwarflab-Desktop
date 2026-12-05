@@ -75,7 +75,7 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Katalog: `app/src/catalog.json` aus **OpenNGC** (CC-BY-SA 4.0, Mattia Verga) via `npm run build:catalog` — helles Set (mag ≤ 12 + Nebel mit Größe); Suche NGC/M/Aliase; **keine** Daten aus der offiziellen DWARFLAB-App
 - Himmelskarte: Größenkreise/-ellipsen (`MajAx`/`MinAx`) für ausgedehnte DSOs im Viewport (Aladin graphicOverlay)
 - Atlas-Workspace: Himmelskarte + Sidebar (Empfohlen/Favoriten/Katalog, Typfilter, Zielfilter, Sichtbarkeit)
-- Stufe 2 (optional online): Aladin Lite + Viewfinder Tele/Weit; ohne Netz ausgeblendet, GoTo bleibt offline nutzbar
+- Stufe 2: Aladin Lite + Viewfinder online; **ohne Netz** lokale Offline-Sternenkarte (Sterne/Katalog/FOV). Button „Offline sichern“ cached Aladin-JS (kein HiPS im Repo)
 - GoTo: Standort erneut senden; **Kalibrierung Pflicht** (sonst oft SDK `-11505` „GoTo failed“); Fehlercodes auf DE gemappt
 - Notify-Status: Kalibrierung / GoTo / Stacking in Atlas-Leiste
 - Geräte-Rückmeldungen: Antwort-`code < 0` und Astro-Notify → deutsche Meldung (`dwarf-errors.ts`); Kalibrierungs-Ergebnis (Az/Alt)

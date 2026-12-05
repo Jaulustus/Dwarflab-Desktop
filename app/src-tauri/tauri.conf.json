@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://aladin.cds.unistra.fr; worker-src 'self' blob: https://aladin.cds.unistra.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost ws: http://127.0.0.1:* http://localhost:* https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://api.open-elevation.com https://api.opentopodata.org https://aladin.cds.unistra.fr https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr https://simbad.cds.unistra.fr https://simbad.u-strasbg.fr https://cds.unistra.fr https://cdsweb.u-strasbg.fr https://github.com https://api.github.com"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://aladin.cds.unistra.fr; worker-src 'self' blob: https://aladin.cds.unistra.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost ws: http://127.0.0.1:* http://localhost:* https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://api.open-elevation.com https://api.opentopodata.org https://aladin.cds.unistra.fr https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr https://simbad.cds.unistra.fr https://simbad.u-strasbg.fr https://cds.unistra.fr https://cdsweb.u-strasbg.fr https://github.com https://api.github.com"
     }
   },
   "bundle": {

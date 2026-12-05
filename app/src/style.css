@@ -777,6 +777,25 @@ body {
   overflow: auto;
 }
 
+.sky-offline-map {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 280px;
+  border-radius: 4px;
+  background: #060a08;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sky-offline-map:active {
+  cursor: grabbing;
+}
+
+.sky-offline-map[hidden] {
+  display: none !important;
+}
+
 .aladin-map {
   height: 380px;
   width: 100%;

@@ -38,10 +38,16 @@ import {
   setSkyCenterListener,
   setViewfinderVisible,
   catalogCreditText,
+  isSkyMapOfflineMode,
   skyCreditText,
   type FovLens,
   type SkyCenterEvent,
 } from './atlas-sky';
+import {
+  downloadAladinOfflinePack,
+  hasAladinOfflinePack,
+  setOfflineSkyData,
+} from './atlas-sky-offline';
 import catalogData from './catalog.json';
 import { formatThrownDeviceError } from './dwarf-errors';
 import {
@@ -105,6 +111,17 @@ setSizedSkyObjects(
   sizedDsos(CATALOG).map((e) => ({
     ra: e.ra,
     dec: e.dec,
+    majAxArcmin: e.majAxArcmin,
+    minAxArcmin: e.minAxArcmin,
+    paDeg: e.paDeg,
+  })),
+);
+setOfflineSkyData(
+  BRIGHT_STARS.map((s) => ({ ra: s.ra, dec: s.dec, mag: s.mag, name: s.name })),
+  sizedDsos(CATALOG).map((e) => ({
+    ra: e.ra,
+    dec: e.dec,
+    name: e.name,
     majAxArcmin: e.majAxArcmin,
     minAxArcmin: e.minAxArcmin,
     paDeg: e.paDeg,
@@ -1868,11 +1885,16 @@ function renderCatalogList(): void {
 }
 
 function setSkyPanelVisible(visible: boolean, hint: string): void {
-  skyMapEl.toggleAttribute('hidden', !visible);
-  skyCredit.toggleAttribute('hidden', !visible);
+  const offlineCanvas = byId<HTMLCanvasElement>('sky-offline-canvas');
+  const offlineMode = isSkyMapOfflineMode();
+  // Aladin nur online zeigen; Offline nutzt Canvas
+  skyMapEl.toggleAttribute('hidden', !visible || offlineMode);
+  offlineCanvas.toggleAttribute('hidden', !visible || !offlineMode);
+  skyCredit.toggleAttribute('hidden', !visible || offlineMode);
   skyCatalogCredit.toggleAttribute('hidden', !visible);
-  skyOfflineHint.hidden = visible;
-  skyOfflineHint.textContent = hint;
+  const showHint = !visible || Boolean(hint);
+  skyOfflineHint.hidden = !showHint;
+  skyOfflineHint.textContent = hint || (visible ? '' : '…');
   if (visible) {
     skyCredit.textContent = skyCreditText();
     skyCatalogCredit.textContent = catalogCreditText();
@@ -1887,8 +1909,14 @@ async function syncSkyMapPanel(): Promise<void> {
   try {
     setSkyPanelVisible(false, 'Himmelskarte wird geladen…');
     const status = await ensureSkyMap(skyMapEl);
-    if (status === 'ready') {
-      setSkyPanelVisible(true, '');
+    if (status === 'ready' || status === 'offline-map') {
+      const offline = status === 'offline-map' || isSkyMapOfflineMode();
+      setSkyPanelVisible(
+        true,
+        offline
+          ? 'Offline-Karte (lokal): Sterne & Katalog. Foto-Himmel (Aladin/DSS) braucht Internet — zu Hause „Offline sichern“ tippen.'
+          : '',
+      );
       setFovLens(getFovLens());
       if (selectedCatalog?.kind === 'dso') {
         centerSkyOn(selectedCatalog.ra, selectedCatalog.dec, selectedCatalog.name);
@@ -1896,7 +1924,6 @@ async function syncSkyMapPanel(): Promise<void> {
       } else if (selectedCatalog) {
         updateSkyTargetBar(selectedCatalog);
       } else {
-        // Standardziel (Orion) — Bezeichnung trotzdem zeigen
         skyTargetBar.hidden = false;
         skyTargetName.textContent = 'M42 Orionnebel';
         skyTargetMeta.textContent = 'Nebel · Standardansicht';
@@ -1904,16 +1931,9 @@ async function syncSkyMapPanel(): Promise<void> {
       requestAnimationFrame(() => refreshSkyMapSize());
       return;
     }
-    if (status === 'offline') {
-      setSkyPanelVisible(
-        false,
-        'Offline — Himmelskarte ausgeblendet. Katalog-Suche und GoTo funktionieren weiter.',
-      );
-      return;
-    }
     setSkyPanelVisible(
       false,
-      'Himmelskarte nicht verfügbar (Netz oder CSP). GoTo über den Katalog bleibt nutzbar.',
+      'Himmelskarte nicht verfügbar. Katalog-Suche und GoTo bleiben nutzbar.',
     );
   } finally {
     skySyncRunning = false;
@@ -1999,14 +2019,26 @@ filterMinAlt.oninput = () => applyTargetFiltersFromUi();
 filterMaxMag.oninput = () => applyTargetFiltersFromUi();
 filterOnlyVisible.onchange = () => applyTargetFiltersFromUi();
 byId('sky-goto').onclick = () => run(() => runGotoSelected());
+const skyOfflinePackBtn = byId<HTMLButtonElement>('sky-offline-pack');
+void hasAladinOfflinePack().then((ok) => {
+  if (ok) skyOfflinePackBtn.textContent = 'Offline gesichert';
+});
+skyOfflinePackBtn.onclick = () =>
+  run(async () => {
+    skyOfflinePackBtn.disabled = true;
+    skyOfflineHint.textContent = 'Lade Aladin-Skript …';
+    const res = await downloadAladinOfflinePack((msg) => {
+      skyOfflineHint.textContent = msg;
+    });
+    skyOfflineHint.textContent = res.message;
+    if (res.ok) skyOfflinePackBtn.textContent = 'Offline gesichert';
+    skyOfflinePackBtn.disabled = false;
+  });
 window.addEventListener('online', () => {
   if (!byId('view-atlas').hasAttribute('hidden')) void syncSkyMapPanel();
 });
 window.addEventListener('offline', () => {
-  setSkyPanelVisible(
-    false,
-    'Offline — Himmelskarte ausgeblendet. Katalog-Suche und GoTo funktionieren weiter.',
-  );
+  if (!byId('view-atlas').hasAttribute('hidden')) void syncSkyMapPanel();
 });
 locLat.onchange = () => {
   syncMapFromInputs();

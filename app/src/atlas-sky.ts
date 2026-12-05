@@ -1,11 +1,25 @@
 /**
  * Optionale Himmelskarte (Aladin Lite v3, CDS).
- * Online: Script vom CDS-CDN, HiPS von alasky — nichts davon im Git.
- * Offline: Karte ausblenden; GoTo über Katalog bleibt unabhängig.
+ * Online: Script vom CDS-CDN (oder Cache), HiPS von alasky — nichts davon im Git.
+ * Offline / DWARF-WLAN: lokale Sternenkarte (atlas-sky-offline); GoTo bleibt unabhängig.
  *
  * Lizenz: LGPL-3.0-or-later; Logo/Link unten rechts unverändert lassen.
  * Siehe docs/notizen.md („Aladin Lite / HiPS“).
  */
+
+import {
+  aladinScriptFromCache,
+  centerOfflineSky,
+  getOfflineCenter,
+  isOfflineSkyActive,
+  mountOfflineSky,
+  refreshOfflineSkySize,
+  setOfflineLens,
+  setOfflineTargetName,
+  setOfflineViewfinder,
+  unmountOfflineSky,
+  onOfflineCenter,
+} from './atlas-sky-offline';
 
 /** DWARF 3 FOV (öffentliche Specs / App-UI), Grad. */
 export const DWARF3_FOV = {
@@ -221,11 +235,16 @@ function paintSizedObjects(): void {
 
 export function applySkyTargetLabel(ra: number, dec: number, name: string): void {
   lastTarget = { ra, dec, name };
+  if (isOfflineSkyActive()) {
+    setOfflineTargetName(name);
+    return;
+  }
   paintTargetLabel(ra, dec, name);
   syncCssViewfinder();
 }
 
 export function getMapCenter(): { ra: number; dec: number } | null {
+  if (isOfflineSkyActive()) return getOfflineCenter();
   if (!aladin?.getRaDec) return lastTarget ? { ra: lastTarget.ra, dec: lastTarget.dec } : null;
   const [ra, dec] = aladin.getRaDec();
   if (!Number.isFinite(ra) || !Number.isFinite(dec)) return null;
@@ -235,27 +254,72 @@ export function getMapCenter(): { ra: number; dec: number } | null {
 function loadAladinScript(): Promise<void> {
   if (window.A) return Promise.resolve();
   if (scriptPromise) return scriptPromise;
-  scriptPromise = new Promise((resolve, reject) => {
+  scriptPromise = (async () => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-aladin-lite="1"]');
     if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () => reject(new Error('Aladin Lite Script fehlgeschlagen')));
-      if (window.A) resolve();
+      if (window.A) return;
+      await new Promise<void>((resolve, reject) => {
+        existing.addEventListener('load', () => resolve());
+        existing.addEventListener('error', () =>
+          reject(new Error('Aladin Lite Script fehlgeschlagen')),
+        );
+      });
       return;
     }
-    const s = document.createElement('script');
-    s.src = ALADIN_SCRIPT;
-    s.async = true;
-    s.charset = 'utf-8';
-    s.dataset.aladinLite = '1';
-    s.onload = () => resolve();
-    s.onerror = () => {
-      scriptPromise = null;
-      reject(new Error('Aladin Lite nicht erreichbar (Netz/CSP)'));
-    };
-    document.head.appendChild(s);
-  });
+    const cached = await aladinScriptFromCache();
+    const src = cached ?? ALADIN_SCRIPT;
+    await new Promise<void>((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.charset = 'utf-8';
+      s.dataset.aladinLite = '1';
+      s.onload = () => resolve();
+      s.onerror = () => {
+        scriptPromise = null;
+        reject(new Error('Aladin Lite nicht erreichbar (Netz/CSP)'));
+      };
+      document.head.appendChild(s);
+    });
+  })();
   return scriptPromise;
+}
+
+function showOfflineFallback(container: HTMLElement): 'offline-map' {
+  aladin = null;
+  fovOverlay = null;
+  sizeOverlay = null;
+  targetCatalog = null;
+  listenersBound = false;
+  const frame = container.parentElement;
+  const canvas =
+    frame?.querySelector<HTMLCanvasElement>('#sky-offline-canvas') ??
+    (() => {
+      const c = document.createElement('canvas');
+      c.id = 'sky-offline-canvas';
+      c.className = 'sky-offline-map';
+      frame?.appendChild(c);
+      return c;
+    })();
+  container.hidden = true;
+  if (vfBoxEl) {
+    const overlay = vfBoxEl.closest<HTMLElement>('.sky-vf-overlay');
+    if (overlay) overlay.hidden = true;
+  }
+  mountOfflineSky(canvas);
+  onOfflineCenter((ev) => {
+    if (!skyCenterListener) return;
+    skyCenterListener({
+      ra: ev.ra,
+      dec: ev.dec,
+      dragging: ev.dragging,
+      userMove: ev.userMove,
+    });
+  });
+  const t = lastTarget ?? DEFAULT_TARGET;
+  centerOfflineSky(t.ra, t.dec, t.name, activeLens);
+  setOfflineViewfinder(viewfinderOn);
+  return 'offline-map';
 }
 
 export async function probeSkyOnline(timeoutMs = 4000): Promise<boolean> {
@@ -540,6 +604,10 @@ export function getFovLens(): FovLens {
 
 export function setFovLens(lens: FovLens): void {
   activeLens = lens;
+  if (isOfflineSkyActive()) {
+    setOfflineLens(lens);
+    return;
+  }
   if (aladin && lastTarget) {
     aladin.setFoV(Math.max(currentFov().width, currentFov().height) * (lens === 'tele' ? 2.4 : 1.35));
     paintAll();
@@ -550,6 +618,10 @@ export function setFovLens(lens: FovLens): void {
 
 export function setViewfinderVisible(on: boolean): void {
   viewfinderOn = on;
+  if (isOfflineSkyActive()) {
+    setOfflineViewfinder(on);
+    return;
+  }
   if (!on) {
     fovOverlay?.removeAll();
     targetCatalog?.removeAll();
@@ -563,17 +635,17 @@ export function isViewfinderVisible(): boolean {
   return viewfinderOn;
 }
 
-export async function ensureSkyMap(container: HTMLElement): Promise<'ready' | 'offline' | 'error'> {
+export async function ensureSkyMap(
+  container: HTMLElement,
+): Promise<'ready' | 'offline-map' | 'error'> {
   const online = await probeSkyOnline();
   if (!online) {
-    aladin = null;
-    fovOverlay = null;
-    sizeOverlay = null;
-    targetCatalog = null;
-    listenersBound = false;
-    return 'offline';
+    return showOfflineFallback(container);
   }
   try {
+    unmountOfflineSky();
+    onOfflineCenter(null);
+    container.hidden = false;
     await loadAladinScript();
     const A = window.A;
     if (!A) throw new Error('Aladin API fehlt nach Script-Load');
@@ -610,18 +682,17 @@ export async function ensureSkyMap(container: HTMLElement): Promise<'ready' | 'o
     });
     return 'ready';
   } catch {
-    aladin = null;
-    fovOverlay = null;
-    sizeOverlay = null;
-    targetCatalog = null;
-    listenersBound = false;
-    return 'error';
+    return showOfflineFallback(container);
   }
 }
 
 export function centerSkyOn(ra: number, dec: number, name?: string): void {
   suppressCenterUntil = Date.now() + 500;
   lastTarget = { ra, dec, name };
+  if (isOfflineSkyActive()) {
+    centerOfflineSky(ra, dec, name, activeLens);
+    return;
+  }
   if (!aladin) {
     syncCssViewfinder();
     return;
@@ -653,6 +724,10 @@ export function catalogCreditText(): string {
 }
 
 export function refreshSkyMapSize(): void {
+  if (isOfflineSkyActive()) {
+    refreshOfflineSkySize();
+    return;
+  }
   if (aladin && lastTarget) {
     aladin.gotoRaDec(lastTarget.ra, lastTarget.dec);
   }
@@ -661,5 +736,9 @@ export function refreshSkyMapSize(): void {
 }
 
 export function isSkyMapReady(): boolean {
-  return aladin != null;
+  return aladin != null || isOfflineSkyActive();
+}
+
+export function isSkyMapOfflineMode(): boolean {
+  return isOfflineSkyActive();
 }

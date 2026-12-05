@@ -159,10 +159,14 @@
                   <button type="button" class="chip" data-fov-lens="wide">Weit</button>
                 </div>
                 <span id="sky-fov-label" class="sky-fov-label">2.95° × 1.66°</span>
+                <button type="button" id="sky-offline-pack" class="chip" title="Aladin-Skript bei Internet speichern">
+                  Offline sichern
+                </button>
               </div>
               <p id="sky-offline-hint" class="atlas-sky-hint">Prüfe Netzverbindung…</p>
               <div class="sky-map-frame">
                 <div id="aladin-lite-div" class="aladin-map" hidden></div>
+                <canvas id="sky-offline-canvas" class="sky-offline-map" hidden aria-label="Offline-Himmelskarte"></canvas>
               </div>
               <p id="sky-credit" class="sky-credit" hidden></p>
               <p id="sky-catalog-credit" class="sky-credit" hidden></p>
