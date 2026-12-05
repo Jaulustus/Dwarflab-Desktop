@@ -85,18 +85,39 @@ fn ensure_dirs() -> Result<(), String> {
     Ok(())
 }
 
+/// Windows: npm/npx sind `.cmd`-Shims — `Command::new("npm")` schlägt mit
+/// "program not found" fehl, obwohl `where npm` sie findet.
+#[cfg(windows)]
+fn windows_spawn_name(cmd: &str) -> String {
+    match cmd {
+        "npm" | "npx" | "yarn" | "pnpm" => format!("{cmd}.cmd"),
+        other => other.to_string(),
+    }
+}
+
 fn which_ok(cmd: &str) -> bool {
     #[cfg(windows)]
-    let finder = "where";
+    {
+        let spawn = windows_spawn_name(cmd);
+        // Echtes Spawn prüfen (nicht nur `where`) — sonst false-positiv bei .cmd.
+        return Command::new(&spawn)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+    }
     #[cfg(not(windows))]
-    let finder = "which";
-    Command::new(finder)
-        .arg(cmd)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    {
+        Command::new("which")
+            .arg(cmd)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
 }
 
 pub fn check_tools() -> ToolPrereqs {
@@ -134,7 +155,11 @@ pub fn check_tools() -> ToolPrereqs {
 }
 
 fn run_capture(cmd: &str, args: &[&str], cwd: Option<&Path>) -> Result<(i32, String), String> {
-    let mut c = Command::new(cmd);
+    #[cfg(windows)]
+    let spawn = windows_spawn_name(cmd);
+    #[cfg(not(windows))]
+    let spawn = cmd.to_string();
+    let mut c = Command::new(&spawn);
     c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(dir) = cwd {
         c.current_dir(dir);

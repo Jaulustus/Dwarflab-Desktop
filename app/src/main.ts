@@ -860,7 +860,7 @@ function paintUpdateStatus(st: UpdateStatusDto, aheadOverride?: number): void {
     updateToolsLine.textContent = `Fehlt: ${st.tools.missing.join(', ')}`;
     updateDot.className = 'update-dot is-err';
   } else {
-    updateToolsLine.textContent = 'Werkzeuge: git, node, rust ok';
+    updateToolsLine.textContent = 'Werkzeuge: git, node, npm, rust ok';
   }
   if (ahead > 0) {
     updateStatusLabel.textContent = tef('settings.updates.available', { n: ahead });
