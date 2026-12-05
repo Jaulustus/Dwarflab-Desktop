@@ -7,7 +7,8 @@
 - `docs/` – Notizen
 
 ## Version / Installer / Updates (Stand 05.12.2026)
-- **Aktuell:** `1.0.2` (Offline-Karte, Update-Live-Log). Baseline war `1.0.0`. Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage`
+- **Aktuell:** `1.0.2` (+ OBS-Browserquellen `/obs/live`·`/obs/atlas`, Custom-Theme/Logo). Baseline war `1.0.0`. Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage`
+- OBS: Einstellungen → OBS aktivieren; Atlas-Overlay = nur Himmelskarte, Standort/Koordinaten schwarz (Port 47830)
 - Release https://github.com/Jaulustus/Dwarflab-Desktop/releases/tag/v1.0.2 — Win+Linux online; Mac-DMG per `docs/cursor-prompt-mac-release.md` anhängen
 - Windows: `cd app && npm run build` → `src-tauri/target/release/bundle/msi/` (+ `dwarf-control.exe`)
 - macOS: Prompt `docs/cursor-prompt-mac-release.md` → DMG

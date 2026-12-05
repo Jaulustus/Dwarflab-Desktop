@@ -3,6 +3,7 @@
 
 mod ai_bridge;
 mod liveview;
+mod obs_bridge;
 mod thumbnail;
 mod transfer;
 mod updater;
@@ -128,6 +129,20 @@ fn ai_bridge_clear_log(state: State<'_, AiBridgeState>) {
 }
 
 #[tauri::command]
+fn obs_set_enabled(state: State<'_, AiBridgeState>, enabled: bool) {
+    obs_bridge::set_enabled(&state.obs, enabled);
+}
+
+#[tauri::command]
+fn obs_push_frame(state: State<'_, AiBridgeState>, kind: String, jpeg_base64: String) {
+    use base64::Engine;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(jpeg_base64) else {
+        return;
+    };
+    obs_bridge::push_jpeg(&state.obs, &kind, bytes);
+}
+
+#[tauri::command]
 async fn update_status() -> Result<updater::UpdateStatus, String> {
     tauri::async_runtime::spawn_blocking(updater::status)
         .await
@@ -170,7 +185,10 @@ fn main() {
     if let Err(e) = ai.start_server() {
         eprintln!("AI-Bridge: {e}");
     } else {
-        eprintln!("AI-Bridge: http://127.0.0.1:{}/status", ai_bridge::AI_PORT);
+        eprintln!(
+            "AI/OBS-Bridge: http://127.0.0.1:{}/status · /obs",
+            ai_bridge::AI_PORT
+        );
     }
 
     tauri::Builder::default()
@@ -193,6 +211,8 @@ fn main() {
             ai_bridge_update,
             ai_bridge_log,
             ai_bridge_clear_log,
+            obs_set_enabled,
+            obs_push_frame,
             update_status,
             update_check,
             update_apply,

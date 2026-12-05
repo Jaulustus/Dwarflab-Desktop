@@ -1,6 +1,7 @@
-//! Lokaler HTTP-Port für AI/Tools (nur localhost).
-//! GET /status · GET /log · GET /log.txt · GET /health
+//! Lokaler HTTP-Port für AI/Tools + OBS (nur localhost).
+//! GET /status · GET /log · GET /obs/* · GET /health
 
+use crate::obs_bridge::{self, ObsShared};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -37,6 +38,7 @@ struct Inner {
 
 pub struct AiBridgeState {
     inner: Arc<Mutex<Inner>>,
+    pub obs: ObsShared,
 }
 
 impl Default for AiBridgeState {
@@ -54,6 +56,7 @@ impl Default for AiBridgeState {
                 },
                 log: VecDeque::new(),
             })),
+            obs: obs_bridge::new_shared(),
         }
     }
 }
@@ -66,7 +69,8 @@ impl AiBridgeState {
             .set_nonblocking(false)
             .map_err(|e| format!("AI-Port: {e}"))?;
         let shared = Arc::clone(&self.inner);
-        thread::spawn(move || serve(listener, shared));
+        let obs = Arc::clone(&self.obs);
+        thread::spawn(move || serve(listener, shared, obs));
         Ok(AI_PORT)
     }
 }
@@ -115,7 +119,37 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn serve(listener: TcpListener, shared: Arc<Mutex<Inner>>) {
+fn write_response(stream: &mut impl Write, status: &str, content_type: &str, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+fn black_jpeg() -> Vec<u8> {
+    // Minimal 1×1 black JPEG
+    vec![
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+        0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06,
+        0x05, 0x08, 0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0A, 0x0C, 0x14, 0x0D, 0x0C, 0x0B, 0x0B,
+        0x0C, 0x19, 0x12, 0x13, 0x0F, 0x14, 0x1D, 0x1A, 0x1F, 0x1E, 0x1D, 0x1A, 0x1C, 0x1C, 0x20,
+        0x24, 0x2E, 0x27, 0x20, 0x22, 0x2C, 0x23, 0x1C, 0x1C, 0x28, 0x37, 0x29, 0x2C, 0x30, 0x31,
+        0x34, 0x34, 0x34, 0x1F, 0x27, 0x39, 0x3D, 0x38, 0x32, 0x3C, 0x2E, 0x33, 0x34, 0x32, 0xFF,
+        0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00,
+        0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x03, 0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08,
+        0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x37, 0xFF, 0xD9,
+    ]
+}
+
+fn serve(
+    listener: TcpListener,
+    shared: Arc<Mutex<Inner>>,
+    obs: ObsShared,
+) {
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let mut buf = [0u8; 2048];
@@ -125,27 +159,40 @@ fn serve(listener: TcpListener, shared: Arc<Mutex<Inner>>) {
             .lines()
             .next()
             .and_then(|l| l.split_whitespace().nth(1))
+            .unwrap_or("/")
+            .split('?')
+            .next()
             .unwrap_or("/");
 
-        let (status, content_type, body) = match path {
-            "/" | "/help" => (
-                "200 OK",
-                "text/plain; charset=utf-8",
-                "Dwarf Desktop AI bridge\n\
+        match path {
+            "/" | "/help" => {
+                let body = "Dwarf Desktop AI / OBS bridge\n\
 GET /health\n\
-GET /status   JSON Geräte-/App-Status\n\
-GET /log      JSON Log-Zeilen\n\
-GET /log.txt  Klartext-Protokoll\n"
-                    .to_string(),
+GET /status\n\
+GET /log · /log.txt\n\
+GET /obs          OBS-Hilfe\n\
+GET /obs/live     Live Tele+Weit (Browserquelle)\n\
+GET /obs/atlas    nur Himmelskarte (Standort/Koordinaten schwarz)\n";
+                write_response(
+                    &mut stream,
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    body.as_bytes(),
+                );
+            }
+            "/health" => write_response(
+                &mut stream,
+                "200 OK",
+                "application/json",
+                b"{\"ok\":true}",
             ),
-            "/health" => ("200 OK", "application/json", "{\"ok\":true}".to_string()),
             "/status" => {
                 let json = shared
                     .lock()
                     .ok()
                     .and_then(|g| serde_json::to_string(&g.status).ok())
                     .unwrap_or_else(|| "{\"error\":\"lock\"}".to_string());
-                ("200 OK", "application/json", json)
+                write_response(&mut stream, "200 OK", "application/json", json.as_bytes());
             }
             "/log" => {
                 let json = shared
@@ -153,7 +200,7 @@ GET /log.txt  Klartext-Protokoll\n"
                     .ok()
                     .and_then(|g| serde_json::to_string(&g.log.iter().collect::<Vec<_>>()).ok())
                     .unwrap_or_else(|| "[]".to_string());
-                ("200 OK", "application/json", json)
+                write_response(&mut stream, "200 OK", "application/json", json.as_bytes());
             }
             "/log.txt" => {
                 let text = shared
@@ -166,19 +213,79 @@ GET /log.txt  Klartext-Protokoll\n"
                             .join("\n")
                     })
                     .unwrap_or_default();
-                ("200 OK", "text/plain; charset=utf-8", text)
+                write_response(
+                    &mut stream,
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    text.as_bytes(),
+                );
             }
-            _ => (
+            "/obs" | "/obs/" => write_response(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                obs_bridge::html_index().as_bytes(),
+            ),
+            "/obs/live" => write_response(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                obs_bridge::html_live().as_bytes(),
+            ),
+            "/obs/atlas" => write_response(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                obs_bridge::html_atlas().as_bytes(),
+            ),
+            "/obs/live-tele.jpg" => {
+                let bytes = obs
+                    .lock()
+                    .ok()
+                    .map(|g| {
+                        if g.live_tele_jpeg.is_empty() {
+                            black_jpeg()
+                        } else {
+                            g.live_tele_jpeg.clone()
+                        }
+                    })
+                    .unwrap_or_else(black_jpeg);
+                write_response(&mut stream, "200 OK", "image/jpeg", &bytes);
+            }
+            "/obs/live-wide.jpg" => {
+                let bytes = obs
+                    .lock()
+                    .ok()
+                    .map(|g| {
+                        if g.live_wide_jpeg.is_empty() {
+                            black_jpeg()
+                        } else {
+                            g.live_wide_jpeg.clone()
+                        }
+                    })
+                    .unwrap_or_else(black_jpeg);
+                write_response(&mut stream, "200 OK", "image/jpeg", &bytes);
+            }
+            "/obs/atlas.jpg" => {
+                let bytes = obs
+                    .lock()
+                    .ok()
+                    .map(|g| {
+                        if g.atlas_jpeg.is_empty() {
+                            black_jpeg()
+                        } else {
+                            g.atlas_jpeg.clone()
+                        }
+                    })
+                    .unwrap_or_else(black_jpeg);
+                write_response(&mut stream, "200 OK", "image/jpeg", &bytes);
+            }
+            _ => write_response(
+                &mut stream,
                 "404 Not Found",
                 "text/plain; charset=utf-8",
-                "not found".to_string(),
+                b"not found",
             ),
-        };
-
-        let resp = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = stream.write_all(resp.as_bytes());
+        }
     }
 }

@@ -49,7 +49,21 @@ import {
   hasAladinOfflinePack,
   setOfflineSkyData,
 } from './atlas-sky-offline';
+import {
+  applyBrandTheme,
+  loadBrandTheme,
+  readLogoFile,
+  resetBrandTheme,
+  saveBrandTheme,
+  type BrandTheme,
+} from './brand-theme';
 import catalogData from './catalog.json';
+import {
+  initObsCapture,
+  loadObsEnabled,
+  obsUrls,
+  setObsCaptureEnabled,
+} from './obs-overlay';
 import { formatThrownDeviceError } from './dwarf-errors';
 import {
   COUNT_DEFAULT,
@@ -732,6 +746,80 @@ const uiTheme = byId<HTMLSelectElement>('ui-theme');
 const uiLang = byId<HTMLSelectElement>('ui-lang');
 const prefs = initUiPrefs();
 uiTheme.value = prefs.theme;
+{
+  const brand = loadBrandTheme();
+  applyBrandTheme(brand);
+  const accent = byId<HTMLInputElement>('brand-accent');
+  const bg = byId<HTMLInputElement>('brand-bg');
+  const panel = byId<HTMLInputElement>('brand-panel');
+  const text = byId<HTMLInputElement>('brand-text');
+  accent.value = brand.accent;
+  bg.value = brand.bg;
+  panel.value = brand.panel;
+  text.value = brand.text;
+  byId('brand-apply').onclick = () =>
+    run(async () => {
+      const next: BrandTheme = {
+        accent: accent.value,
+        bg: bg.value,
+        panel: panel.value,
+        text: text.value,
+        logoDataUrl: loadBrandTheme().logoDataUrl,
+      };
+      saveBrandTheme(next);
+      applyBrandTheme(next);
+      cliLog(t('settings.brand.apply'), 'ok');
+    });
+  byId('brand-reset').onclick = () =>
+    run(async () => {
+      const next = resetBrandTheme();
+      accent.value = next.accent;
+      bg.value = next.bg;
+      panel.value = next.panel;
+      text.value = next.text;
+      byId<HTMLInputElement>('brand-logo').value = '';
+      applyTheme(uiTheme.value as Theme);
+      cliLog(t('settings.brand.reset'), 'ok');
+    });
+  byId<HTMLInputElement>('brand-logo').onchange = () =>
+    run(async () => {
+      const input = byId<HTMLInputElement>('brand-logo');
+      const file = input.files?.[0];
+      if (!file) return;
+      const dataUrl = await readLogoFile(file);
+      const next = { ...loadBrandTheme(), logoDataUrl: dataUrl };
+      saveBrandTheme(next);
+      applyBrandTheme(next);
+      cliLog(t('settings.brand.logo'), 'ok');
+    });
+}
+
+{
+  const urls = obsUrls();
+  byId<HTMLInputElement>('obs-url-live').value = urls.live;
+  byId<HTMLInputElement>('obs-url-atlas').value = urls.atlas;
+  const obsEn = byId<HTMLInputElement>('obs-enabled');
+  obsEn.checked = loadObsEnabled();
+  initObsCapture();
+  obsEn.onchange = () =>
+    run(async () => {
+      await setObsCaptureEnabled(obsEn.checked);
+      cliLog(
+        obsEn.checked ? `${t('settings.obs.enable')}: ${urls.index}` : t('settings.obs.enable'),
+        obsEn.checked ? 'ok' : 'warn',
+      );
+    });
+  byId('obs-copy-live').onclick = () =>
+    run(async () => {
+      await navigator.clipboard.writeText(urls.live);
+      cliLog(urls.live, 'ok');
+    });
+  byId('obs-copy-atlas').onclick = () =>
+    run(async () => {
+      await navigator.clipboard.writeText(urls.atlas);
+      cliLog(urls.atlas, 'ok');
+    });
+}
 uiLang.value = prefs.lang;
 
 dwarf.setCommandLog((line) => cliLog(line, 'info'));
