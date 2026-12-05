@@ -181,7 +181,9 @@ fn update_relaunch_current() -> Result<(), String> {
 }
 
 fn main() {
+    updater::prefer_current_over_msi_install();
     updater::cleanup_stale_binaries();
+    updater::sync_install_meta_if_current();
 
     let ai = AiBridgeState::default();
     if let Err(e) = ai.start_server() {

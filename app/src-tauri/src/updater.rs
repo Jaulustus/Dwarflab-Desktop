@@ -479,6 +479,206 @@ fn cleanup_old_in_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn normalize_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[cfg(windows)]
+fn is_program_files_dwarf_install(exe: &Path) -> bool {
+    let s = exe.to_string_lossy().to_lowercase();
+    (s.contains("\\program files\\") || s.contains("\\program files (x86)\\"))
+        && s.contains("dwarf desktop")
+}
+
+#[cfg(windows)]
+fn file_product_version(exe: &Path) -> Option<String> {
+    let exe_s = exe.display().to_string().replace('\'', "''");
+    let script = format!(
+        "( [System.Diagnostics.FileVersionInfo]::GetVersionInfo('{exe_s}') ).ProductVersion"
+    );
+    let (code, out) = run_capture(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", &script],
+        None,
+    )
+    .ok()?;
+    if code != 0 {
+        return None;
+    }
+    let v = out.trim().to_string();
+    if v.is_empty() {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+#[cfg(not(windows))]
+fn file_product_version(_exe: &Path) -> Option<String> {
+    None
+}
+
+/// Startmenü/Desktop auf current-Exe legen + Windows-Anzeigeversion setzen.
+fn publish_windows_install(version: &str, exe: &Path, log: &mut Vec<String>) {
+    publish_windows_install_inner(version, exe, log, false);
+}
+
+fn publish_windows_install_elevated(version: &str, exe: &Path, log: &mut Vec<String>) {
+    publish_windows_install_inner(version, exe, log, true);
+}
+
+fn publish_windows_install_inner(
+    version: &str,
+    exe: &Path,
+    log: &mut Vec<String>,
+    elevate_registry: bool,
+) {
+    #[cfg(windows)]
+    {
+        let work = exe
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let exe_s = exe.display().to_string();
+        let version = version.trim();
+        if version.is_empty() {
+            return;
+        }
+
+        let exe_ps = exe_s.replace('\'', "''");
+        let work_ps = work.replace('\'', "''");
+        let ver_ps = version.replace('\'', "''");
+
+        let shortcut_script = format!(
+            r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$exe = '{exe_ps}'
+$work = '{work_ps}'
+$shell = New-Object -ComObject WScript.Shell
+$roots = @(
+  [Environment]::GetFolderPath('CommonStartMenu') + '\Programs',
+  [Environment]::GetFolderPath('StartMenu') + '\Programs',
+  [Environment]::GetFolderPath('Desktop'),
+  [Environment]::GetFolderPath('CommonDesktopDirectory')
+) | Where-Object {{ $_ -and (Test-Path $_) }}
+$n = 0
+Get-ChildItem -Path $roots -Filter '*.lnk' -Recurse -Force | ForEach-Object {{
+  try {{
+    $s = $shell.CreateShortcut($_.FullName)
+    $t = [string]$s.TargetPath
+    if ($t -match 'dwarf-control\.exe$' -or $t -match 'Dwarf Desktop\\dwarf-control\.exe$') {{
+      $s.TargetPath = $exe
+      $s.WorkingDirectory = $work
+      $s.IconLocation = "$exe,0"
+      $s.Save()
+      $n++
+    }}
+  }} catch {{}}
+}}
+# Benutzer-Startmenü immer auf current legen (ohne Admin-Rechte)
+$userDir = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Dwarf Desktop'
+New-Item -ItemType Directory -Force -Path $userDir | Out-Null
+$lnk = Join-Path $userDir 'Dwarf Desktop.lnk'
+$s = $shell.CreateShortcut($lnk)
+$s.TargetPath = $exe
+$s.WorkingDirectory = $work
+$s.IconLocation = "$exe,0"
+$s.Description = 'Dwarf Desktop'
+$s.Save()
+$n++
+Write-Output "shortcuts:$n"
+"#
+        );
+
+        match run_capture(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command", &shortcut_script],
+            None,
+        ) {
+            Ok((0, out)) => {
+                let n = out
+                    .lines()
+                    .find_map(|l| l.strip_prefix("shortcuts:"))
+                    .unwrap_or("?");
+                log.push(format!("Startmenü/Desktop-Verknüpfungen aktualisiert ({n})."));
+            }
+            Ok((_, out)) => log.push(format!("Verknüpfungen: {out}")),
+            Err(e) => log.push(format!("Verknüpfungen fehlgeschlagen: {e}")),
+        }
+
+        let reg_script = format!(
+            r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$ver = '{ver_ps}'
+$exe = '{exe_ps}'
+$paths = @(
+  'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+$n = 0
+Get-ItemProperty -Path $paths | Where-Object {{ $_.DisplayName -eq 'Dwarf Desktop' }} | ForEach-Object {{
+  try {{
+    Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value $ver -Force
+    Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayIcon -Value $exe -Force
+    $n++
+  }} catch {{}}
+}}
+Write-Output "registry:$n"
+"#
+        );
+
+        match run_capture(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command", &reg_script],
+            None,
+        ) {
+            Ok((0, out)) => {
+                let n = out
+                    .lines()
+                    .find_map(|l| l.strip_prefix("registry:"))
+                    .unwrap_or("0");
+                if n != "0" {
+                    log.push(format!("Windows-Anzeigeversion → {version}."));
+                } else if elevate_registry {
+                    log.push(
+                        "Windows-Anzeigeversion braucht Admin — UAC-Dialog falls nötig …".into(),
+                    );
+                    let elevate = format!(
+                        r#"Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*,HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq ''Dwarf Desktop'' }} | ForEach-Object {{ Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value ''{ver_ps}'' -Force; Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayIcon -Value ''{exe_ps}'' -Force }}'"#
+                    );
+                    match run_capture(
+                        "powershell",
+                        &["-NoProfile", "-NonInteractive", "-Command", &elevate],
+                        None,
+                    ) {
+                        Ok((0, _)) => {
+                            log.push(format!("Windows-Anzeigeversion → {version} (Admin)."))
+                        }
+                        Ok(_) => log.push(
+                            "Anzeigeversion unverändert (UAC abgelehnt) — Start geht trotzdem über current/."
+                                .into(),
+                        ),
+                        Err(e) => log.push(format!("Admin-Registry: {e}")),
+                    }
+                } else {
+                    log.push(
+                        "Windows-Anzeigeversion: kein Schreibrecht — Startmenü zeigt trotzdem auf current/."
+                            .into(),
+                    );
+                }
+            }
+            Ok((_, out)) => log.push(format!("Registry: {out}")),
+            Err(e) => log.push(format!("Registry fehlgeschlagen: {e}")),
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (version, exe, log, elevate_registry);
+    }
+}
+
 fn find_built_exe(app_dir: &Path) -> Result<PathBuf, String> {
     let release = app_dir.join("src-tauri").join("target").join("release");
     #[cfg(windows)]
@@ -752,6 +952,16 @@ pub fn apply(mut on_progress: impl FnMut(&str)) -> Result<UpdateApplyResult, Str
     progress_phase(
         &mut on_progress,
         &mut log,
+        "⑧ Startmenü / Windows-Version auf current legen …",
+    );
+    let meta_at = log.len();
+    publish_windows_install_elevated(&version, &exe, &mut log);
+    for line in &log[meta_at..] {
+        on_progress(line);
+    }
+    progress_phase(
+        &mut on_progress,
+        &mut log,
         &format!("Fertig. Version {version}"),
     );
 
@@ -799,11 +1009,72 @@ pub fn rollback() -> Result<UpdateApplyResult, String> {
     log.push("previous → current wiederhergestellt.".into());
 
     let exe = cur.join(exe_name);
+    let version = file_product_version(&exe).unwrap_or_else(|| "(previous)".into());
+    publish_windows_install_elevated(&version, &exe, &mut log);
     Ok(UpdateApplyResult {
-        version: "(previous)".into(),
+        version,
         log,
         current_exe: exe.display().to_string(),
     })
+}
+
+/// Wenn Startmenü noch auf Program Files (MSI) zeigt: auf current umleiten.
+pub fn prefer_current_over_msi_install() {
+    #[cfg(windows)]
+    {
+        let Ok(me) = std::env::current_exe() else {
+            return;
+        };
+        if !is_program_files_dwarf_install(&me) {
+            return;
+        }
+        if std::env::var_os("DWARF_DESKTOP_CURRENT").is_some() {
+            return;
+        }
+        let Ok(cur) = current_dir() else {
+            return;
+        };
+        let cur_exe = cur.join("dwarf-control.exe");
+        if !cur_exe.is_file() {
+            return;
+        }
+        let me_n = normalize_path(&me);
+        let cur_n = normalize_path(&cur_exe);
+        if me_n == cur_n {
+            return;
+        }
+        let mut child = Command::new(&cur_exe);
+        child.current_dir(&cur);
+        child.env("DWARF_DESKTOP_CURRENT", "1");
+        hide_console(&mut child);
+        if child.spawn().is_ok() {
+            std::process::exit(0);
+        }
+    }
+}
+
+/// Nach Start aus current/: Shortcuts + Anzeigeversion anpassen (auch ohne neues Update).
+pub fn sync_install_meta_if_current() {
+    #[cfg(windows)]
+    {
+        let Ok(me) = std::env::current_exe() else {
+            return;
+        };
+        let Ok(cur) = current_dir() else {
+            return;
+        };
+        let cur_exe = cur.join("dwarf-control.exe");
+        if !cur_exe.is_file() {
+            return;
+        }
+        if normalize_path(&me) != normalize_path(&cur_exe) {
+            return;
+        }
+        let version = file_product_version(&me)
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        let mut log = Vec::new();
+        publish_windows_install(&version, &me, &mut log);
+    }
 }
 
 pub fn launch_current_and_exit() -> Result<(), String> {
