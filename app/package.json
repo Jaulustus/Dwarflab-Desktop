@@ -1,6 +1,6 @@
 {
   "name": "dwarf-control",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "Dwarf Desktop — inoffizielle Desktop-App zur Steuerung des DWARF 3",

@@ -4,7 +4,7 @@ Repo klonen oder öffnen, dann **alles unterhalb der Linie** in den Chat kopiere
 
 Repo: https://github.com/Jaulustus/Dwarflab-Desktop.git  
 Branch: `main`  
-Ziel: **aktuellen Stand** bauen und als **`.dmg`** an GitHub Release anhängen (Windows/Linux sind schon bei v1.0.1; Mac nachziehen mit allen neuen Änderungen).
+Ziel: **aktuellen Stand** bauen und die **`.dmg` an bestehendes GitHub Release `v1.0.2` anhängen** (Windows/Linux werden von Windows aus vorbereitet).
 
 ---
 
@@ -20,13 +20,13 @@ Antworte auf **Deutsch**.
 
 ### Ziel
 1. `main` pullen und einen **Release-Build als `.dmg`** erzeugen.
-2. Version auf **1.0.2** setzen (einheitlich mit dem nächsten In-App-Update unter Windows):  
+2. Version prüfen — soll **1.0.2** sein. Falls abweichend:  
    `cd app && node scripts/bump-version.mjs --set 1.0.2`
 3. DMG nach `release/v1.0.2/` kopieren, Pfade nennen.
-4. **Pflicht:** GitHub-Release **`v1.0.2`** anlegen (falls noch nicht) und die **DMG direkt hochladen** (`gh release create` / `gh release upload`).  
-   Release-Notes kurz DE+EN: Offline-Karte, Update-Fortschritt; macOS unsigniert → Rechtsklick → Öffnen.  
-   Am Ende die **Release-URL** nennen.
-5. Version-Bump **committen und nach `main` pushen** (nur die Versionsdateien + Notiz), damit Windows/Linux denselben Stand haben. Kein Force-Push.
+4. **Pflicht:** DMG an GitHub Release **`v1.0.2`** hochladen (Release existiert bereits mit MSI/deb/AppImage — nur Mac nachziehen):  
+   `gh release upload v1.0.2 ../release/v1.0.2/*.dmg --clobber`  
+   Am Ende die **Release-URL** nennen: https://github.com/Jaulustus/Dwarflab-Desktop/releases/tag/v1.0.2  
+5. Falls du die Version lokal gesetzt hast: committen und pushen. Kein Force-Push. Sonst nur Notiz in `docs/notizen.md`.
 
 ### Sofort
 1. Repo:
@@ -47,27 +47,12 @@ Antworte auf **Deutsch**.
    cp -v src-tauri/target/release/bundle/dmg/*.dmg ../release/v1.0.2/
    ls -la ../release/v1.0.2/
    ```
-5. **DMG auf GitHub hochladen** (`gh` muss eingeloggt sein — sonst `gh auth login`):
-   ```bash
-   # Release neu:
-   gh release create v1.0.2 ../release/v1.0.2/*.dmg \
-     --title "Dwarf Desktop 1.0.2" \
-     --notes "$(cat <<'EOF'
-   ## DE
-   Offline-Himmelskarte + Live-Fortschritt bei Updates.
-   macOS unsigniert → Rechtsklick → Öffnen.
-
-   ## EN
-   Offline sky map + live update progress.
-   macOS unsigned → right-click → Open.
-   EOF
-   )"
-   ```
-   Falls Tag/Release schon existiert:
+5. **DMG an bestehendes Release hängen** (`gh auth login` falls nötig):
    ```bash
    gh release upload v1.0.2 ../release/v1.0.2/*.dmg --clobber
+   gh release view v1.0.2
    ```
-   Danach: `gh release view v1.0.2 --web` bzw. URL ausgeben.
+   URL: https://github.com/Jaulustus/Dwarflab-Desktop/releases/tag/v1.0.2
 6. In `docs/notizen.md` kurz: Mac-DMG v1.0.2, Datum, Pfad, Release-URL.
 
 ### Nicht
