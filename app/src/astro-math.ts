@@ -89,6 +89,22 @@ export function visibilityWindow(
   return { start: first, end: new Date(last.getTime() + 3600_000) };
 }
 
+/** Winkelabstand zweier Äquatorpositionen in Grad. */
+export function angularSepDeg(
+  ra1: number,
+  dec1: number,
+  ra2: number,
+  dec2: number,
+): number {
+  const a1 = ra1 * DEG;
+  const b1 = dec1 * DEG;
+  const a2 = ra2 * DEG;
+  const b2 = dec2 * DEG;
+  const cos =
+    Math.sin(b1) * Math.sin(b2) + Math.cos(b1) * Math.cos(b2) * Math.cos(a1 - a2);
+  return Math.acos(Math.min(1, Math.max(-1, cos))) * RAD;
+}
+
 export function formatVisibilityLabel(
   raDeg: number,
   decDeg: number,

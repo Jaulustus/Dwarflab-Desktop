@@ -24,82 +24,93 @@
           <section class="panel connect-panel">
             <input id="host" value="192.168.88.1" aria-label="IP-Adresse des DWARF" />
             <div class="btn-row connect-toggle">
-              <button id="connect" data-i18n="connect">Connect</button>
-              <button id="disconnect" class="hidden" data-i18n="disconnect" hidden>Disconnect</button>
+              <button id="connect" data-i18n="connect">Verbinden + Live</button>
+              <button id="disconnect" class="hidden" data-i18n="disconnect" hidden>Trennen</button>
             </div>
-            <button id="live-toggle" class="live-btn" data-i18n="live.start">Start live</button>
-            <p id="live-status" class="muted" data-i18n="live.none">No live view</p>
+            <button id="live-toggle" class="live-btn hidden" data-i18n="live.stop" hidden>Live stoppen</button>
+            <p id="live-status" class="muted hidden" data-i18n="live.none" hidden>No live view</p>
           </section>
 
           <section class="panel cam-panel" aria-label="Kamera">
-            <div class="btn-row cam-tabs" role="group" aria-label="Kamera">
-              <button type="button" data-cam-target="tele" class="cam-tab active" data-i18n="cam.tele">Tele</button>
-              <button type="button" data-cam-target="wide" class="cam-tab" data-i18n="cam.wide">Weit</button>
-            </div>
+            <details class="cam-params" open>
+              <summary class="cam-params-summary">
+                <span data-i18n="cam.params">Kamera-Parameter</span>
+              </summary>
+              <div class="cam-params-body">
+                <div class="btn-row cam-tabs" role="group" aria-label="Kamera">
+                  <button type="button" data-cam-target="tele" class="cam-tab active" data-i18n="cam.tele">Tele</button>
+                  <button type="button" data-cam-target="wide" class="cam-tab" data-i18n="cam.wide">Weit</button>
+                </div>
 
-            <label class="setting-row toggle-row">
-              <span data-i18n="auto.params">Auto-Parameter</span>
-              <input id="auto-params" type="checkbox" checked />
-            </label>
-            <p class="muted settings-hint" data-i18n="auto.hint">Auto setzt Belichtung auf ≤15 s. Für längere Zeiten manuell (EQ empfohlen).</p>
+                <label class="setting-row toggle-row">
+                  <span data-i18n="auto.params">Auto-Parameter</span>
+                  <input id="auto-params" type="checkbox" checked />
+                </label>
+                <p class="muted settings-hint" data-i18n="auto.hint">Auto setzt Belichtung auf ≤15 s. Für längere Zeiten manuell (EQ empfohlen).</p>
 
-            <label class="setting-row" id="filter-row">
-              <span data-i18n="filter">Filter</span>
-              <select id="filter" aria-label="Filter">
-                <option value="0">VIS</option>
-                <option value="1">Astro</option>
-                <option value="2">Duo-Band (HO)</option>
-              </select>
-            </label>
+                <label class="setting-row" id="filter-row">
+                  <span data-i18n="filter">Filter</span>
+                  <select id="filter" aria-label="Filter">
+                    <option value="0">VIS</option>
+                    <option value="1">Astro</option>
+                    <option value="2">Duo-Band (HO)</option>
+                  </select>
+                </label>
 
-            <label class="setting-row">
-              <span><span data-i18n="exposure">Belichtungszeit</span> <em id="exp-val">0.5</em></span>
-              <div class="slider-with-auto">
-                <button type="button" id="exp-auto" class="exp-auto-btn" data-i18n="exposure.auto">Auto</button>
-                <input id="exposure" type="range" min="0" max="57" value="37" />
+                <label class="setting-row">
+                  <span><span data-i18n="exposure">Belichtungszeit</span> <em id="exp-val">0.5</em></span>
+                  <div class="slider-with-auto">
+                    <button type="button" id="exp-auto" class="exp-auto-btn" data-i18n="exposure.auto">Auto</button>
+                    <input id="exposure" type="range" min="0" max="57" value="37" />
+                  </div>
+                </label>
+
+                <label class="setting-row">
+                  <span><span data-i18n="gain">Verstärkung</span> <em id="gain-val">120</em></span>
+                  <input id="gain" type="range" min="0" max="26" value="14" />
+                </label>
+
+                <div class="setting-row">
+                  <span><span data-i18n="count">Anzahl</span> <em id="count-val">30</em></span>
+                  <div class="count-row">
+                    <button type="button" id="count-dec" aria-label="Weniger">−</button>
+                    <input id="count" type="range" min="1" max="999" value="30" />
+                    <button type="button" id="count-inc" aria-label="Mehr">+</button>
+                  </div>
+                </div>
+
+                <p id="est-time" class="est-time" data-i18n-prefix="est.time">Geschätzte Zeit: 7 min 30 s</p>
+
+                <div class="setting-row">
+                  <span data-i18n="focus.manual">Fokus manuell</span>
+                  <div class="btn-row focus-row">
+                    <button type="button" id="focus-near" title="Richtung 0">−</button>
+                    <button type="button" id="focus-far" title="Richtung 1">+</button>
+                  </div>
+                  <p class="muted settings-hint" data-i18n="focus.hint">Klick = Schritt · Halten = kontinuierlich</p>
+                </div>
               </div>
-            </label>
-
-            <label class="setting-row">
-              <span><span data-i18n="gain">Verstärkung</span> <em id="gain-val">120</em></span>
-              <input id="gain" type="range" min="0" max="26" value="14" />
-            </label>
-
-            <div class="setting-row">
-              <span><span data-i18n="count">Anzahl</span> <em id="count-val">30</em></span>
-              <div class="count-row">
-                <button type="button" id="count-dec" aria-label="Weniger">−</button>
-                <input id="count" type="range" min="1" max="999" value="30" />
-                <button type="button" id="count-inc" aria-label="Mehr">+</button>
-              </div>
-            </div>
-
-            <p id="est-time" class="est-time" data-i18n-prefix="est.time">Geschätzte Zeit: 7 min 30 s</p>
-
-            <div class="setting-row">
-              <span data-i18n="focus.manual">Fokus manuell</span>
-              <div class="btn-row focus-row">
-                <button type="button" id="focus-near" title="Richtung 0">−</button>
-                <button type="button" id="focus-far" title="Richtung 1">+</button>
-              </div>
-              <p class="muted settings-hint" data-i18n="focus.hint">Klick = Schritt · Halten = kontinuierlich</p>
-            </div>
+            </details>
           </section>
 
           <section class="panel control-panel">
-            <div class="shutter-block">
-              <button type="button" id="photo" class="shutter-btn" data-i18n-aria="photo.shutter" aria-label="Auslösen">
-                <span class="shutter-inner" aria-hidden="true"></span>
-              </button>
-              <p id="shutter-hint" class="shutter-hint">Foto</p>
-              <button type="button" id="focus" class="af-btn" data-i18n="autofocus">AF</button>
-            </div>
-            <div class="pad" aria-label="Bewegung">
-              <button data-angle="90" class="up" aria-label="Hoch">▲</button>
-              <button data-angle="180" class="left" aria-label="Links">◀</button>
-              <button id="stop-move" class="stop" aria-label="Stopp">■</button>
-              <button data-angle="0" class="right" aria-label="Rechts">▶</button>
-              <button data-angle="270" class="down" aria-label="Runter">▼</button>
+            <div class="control-cluster">
+              <div class="shutter-block">
+                <div class="shutter-row">
+                  <button type="button" id="photo" class="shutter-btn" data-i18n-aria="photo.shutter" aria-label="Auslösen">
+                    <span class="shutter-inner" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" id="focus" class="af-btn" data-i18n="autofocus">AF</button>
+                </div>
+                <p id="shutter-hint" class="shutter-hint">Foto</p>
+              </div>
+              <div class="pad" aria-label="Bewegung">
+                <button data-angle="90" class="up" aria-label="Hoch">▲</button>
+                <button data-angle="180" class="left" aria-label="Links">◀</button>
+                <button id="stop-move" class="stop" aria-label="Stopp">■</button>
+                <button data-angle="0" class="right" aria-label="Rechts">▶</button>
+                <button data-angle="270" class="down" aria-label="Runter">▼</button>
+              </div>
             </div>
             <p id="message" role="alert"></p>
           </section>
@@ -150,13 +161,18 @@
                 <span id="sky-fov-label" class="sky-fov-label">2.95° × 1.66°</span>
               </div>
               <p id="sky-offline-hint" class="atlas-sky-hint">Prüfe Netzverbindung…</p>
-              <div id="aladin-lite-div" class="aladin-map" hidden></div>
-              <div id="sky-target-bar" class="sky-target-bar" hidden>
-                <strong id="sky-target-name">—</strong>
-                <span id="sky-target-meta" class="muted"></span>
-                <button type="button" id="sky-goto" class="chip">GoTo</button>
+              <div class="sky-map-frame">
+                <div id="aladin-lite-div" class="aladin-map" hidden></div>
               </div>
               <p id="sky-credit" class="sky-credit" hidden></p>
+              <p id="sky-catalog-credit" class="sky-credit" hidden></p>
+              <div id="sky-target-bar" class="sky-target-bar" hidden>
+                <div class="sky-target-text">
+                  <strong id="sky-target-name">—</strong>
+                  <span id="sky-target-meta" class="muted"></span>
+                </div>
+                <button type="button" id="sky-goto" class="chip">GoTo</button>
+              </div>
             </section>
 
             <aside class="atlas-side" aria-label="Objektkatalog">
@@ -167,7 +183,16 @@
               </div>
               <label class="setting-row">
                 <span>Suche</span>
-                <input id="catalog-search" type="search" placeholder="Name oder M-Nummer…" autocomplete="off" />
+                <input
+                  id="catalog-search"
+                  type="search"
+                  placeholder="NGC 224, M31, Andromeda…"
+                  autocomplete="off"
+                />
+              </label>
+              <label class="atlas-check catalog-visible-toggle">
+                <input id="filter-only-visible" type="checkbox" />
+                Nur derzeit sichtbar
               </label>
               <div id="catalog-type-filters" class="catalog-filters" role="group" aria-label="Typfilter">
                 <button type="button" class="chip is-active" data-catalog-type="all">Alle</button>
@@ -187,10 +212,6 @@
                   <span>Max. Magnitude</span>
                   <input id="filter-max-mag" type="range" min="1" max="15" step="0.5" value="15" />
                   <output id="filter-max-mag-out">15</output>
-                </label>
-                <label class="atlas-check">
-                  <input id="filter-only-visible" type="checkbox" />
-                  Nur derzeit sichtbar
                 </label>
               </details>
               <div class="catalog-list-wrap catalog-list-wrap--tall">
@@ -369,6 +390,38 @@
                   <option value="de" data-i18n="settings.lang.de">Deutsch</option>
                 </select>
               </label>
+            </section>
+
+            <section class="settings-block settings-updates" aria-labelledby="settings-updates-title">
+              <h3 id="settings-updates-title" data-i18n="settings.updates">Updates</h3>
+              <p class="muted settings-hint" data-i18n="settings.updates.hint">
+                Grundversion per MSI (v1). Weitere Updates ziehen Commits von GitHub und bauen die App lokal neu
+                (Git, Node.js, Rust nötig).
+              </p>
+              <div class="update-status-row">
+                <span id="update-dot" class="update-dot" aria-hidden="true"></span>
+                <strong id="update-status-label" data-i18n="settings.updates.unknown">Status unbekannt</strong>
+              </div>
+              <p id="update-version-line" class="muted settings-hint">Version —</p>
+              <p id="update-check-line" class="muted settings-hint"></p>
+              <p id="update-tools-line" class="muted settings-hint"></p>
+              <label class="setting-row toggle-row">
+                <span data-i18n="settings.updates.auto">Alle 5 Min. automatisch prüfen</span>
+                <input id="update-auto-check" type="checkbox" checked />
+              </label>
+              <div class="btn-row update-actions">
+                <button type="button" id="update-check-btn" data-i18n="settings.updates.check">Jetzt prüfen</button>
+                <button type="button" id="update-apply-btn" data-i18n="settings.updates.apply" disabled>
+                  Update ziehen
+                </button>
+                <button type="button" id="update-rollback-btn" data-i18n="settings.updates.rollback" disabled>
+                  Vorherige Version
+                </button>
+              </div>
+              <label class="setting-row">
+                <span data-i18n="settings.updates.log">Ausgabe</span>
+              </label>
+              <pre id="update-log" class="update-log" aria-live="polite"></pre>
             </section>
 
             <section class="settings-block" aria-labelledby="settings-diag-title">

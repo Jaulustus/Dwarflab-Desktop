@@ -63,10 +63,12 @@
 | Calibration / GoTo (auto-calibrate before GoTo) | ✅ needs clear night sky |
 | Transfer (HTTP `/DWARF3/`, FileZilla-style) | ✅ |
 | Settings: appearance, language (EN/DE), device log | ✅ |
+| Settings: Git-Pull updates + rollback (needs Git/Node/Rust) | ✅ |
+| Version **1.0.0** baseline; MSI via `npm run build` | ✅ |
 
 ### Planned
 - Network discovery, Wi‑Fi setup via Bluetooth  
-- Installers: **MSI** (Windows), **DMG** (macOS)
+- macOS DMG release path / CI for MSI uploads
 
 **Live notes:** Hardware HEVC in WebView2 is often black/noisy — the app uses a software decoder by default. Tele RTSP (`ch0`) may stay silent after `OPEN_CAMERA` alone; the app primes tele exposure, then settles to the preview value once the proxy client is connected so the firmware publishes the stream.
 

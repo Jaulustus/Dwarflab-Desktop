@@ -80,8 +80,9 @@ Status-Spalte bezieht sich auf **unsere Desktop-App**.
 | Feature | Status | Notiz |
 |---------|--------|-------|
 | Sternenkarte RA/Dec-Gitter | teil | Aladin Lite (online) + Coo-Grid; Standort weiter OSM |
-| Objekt suchen / Kataloglisten | teil | Offline Messier + Sonne/Mond; kein DWARFLAB-/GAIA-Bulk |
+| Objekt suchen / Kataloglisten | teil | OpenNGC-helles Set + Sonne/Mond; kein DWARFLAB-/GAIA-Bulk |
 | Tabs Empfohlen / Favoriten / Dwarflab | teil | Empfohlen + Favoriten + Katalog (kein proprietärer Dwarflab-Tab) |
+| Nebel/DSOs eingekreist | teil | OpenNGC Maj/Min → Aladin-Kreise/Ellipsen |
 | Typfilter (Nebel, Galaxie, Sternhaufen, Planet, …) | ja | |
 | Sichtbarkeit / Höhe / Zeitfenster pro Objekt | teil | Höhe + grobes Zeitfenster aus Standort |
 | GoTo / Capture-Shortcut am Objekt | teil | GoTo (+ Leiste); kein Capture-Workflow |

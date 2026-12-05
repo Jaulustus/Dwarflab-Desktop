@@ -8,16 +8,25 @@ import {
   filterCatalog,
   loadFavorites,
   loadTargetFilters,
+  nearestBrightStar,
+  nearestCatalogDso,
+  primaryAlias,
   saveFavorites,
   saveTargetFilters,
+  sizedDsos,
+  type BrightStar,
   type CatalogEntry,
   type CatalogTab,
   type TargetFilters,
   type TypeFilter,
 } from './atlas-catalog';
+import brightStarsData from './bright-stars.json';
 import {
+  applySkyTargetLabel,
+  cancelSimbadLookup,
   centerSkyOn,
   clearSkyTarget,
+  DWARF3_FOV,
   ensureSkyMap,
   fovLabel,
   getFovLens,
@@ -25,9 +34,13 @@ import {
   isViewfinderVisible,
   refreshSkyMapSize,
   setFovLens,
+  setSizedSkyObjects,
+  setSkyCenterListener,
   setViewfinderVisible,
+  catalogCreditText,
   skyCreditText,
   type FovLens,
+  type SkyCenterEvent,
 } from './atlas-sky';
 import catalogData from './catalog.json';
 import { formatThrownDeviceError } from './dwarf-errors';
@@ -87,6 +100,16 @@ import {
 } from './transfer';
 
 const CATALOG = catalogData as CatalogEntry[];
+const BRIGHT_STARS = brightStarsData as BrightStar[];
+setSizedSkyObjects(
+  sizedDsos(CATALOG).map((e) => ({
+    ra: e.ra,
+    dec: e.dec,
+    majAxArcmin: e.majAxArcmin,
+    minAxArcmin: e.minAxArcmin,
+    paDeg: e.paDeg,
+  })),
+);
 
 const REPEAT_MS = 200;
 const STRENGTH = 0.3;
@@ -195,6 +218,13 @@ function syncConnectButtons(connected: boolean): void {
   disconnectBtn.classList.toggle('hidden', !connected);
   connectBtn.toggleAttribute('hidden', connected);
   disconnectBtn.toggleAttribute('hidden', !connected);
+}
+
+/** Live-Start entfällt (passiert beim Verbinden) — nur Stop sichtbar, wenn Live läuft. */
+function syncLiveToggleButton(): void {
+  liveToggle.textContent = t('live.stop');
+  liveToggle.classList.toggle('hidden', !liveOn);
+  liveToggle.toggleAttribute('hidden', !liveOn);
 }
 
 let lastCalibrated = false;
@@ -503,7 +533,7 @@ async function startLive(): Promise<void> {
   cliLog(tef('cli.liveWarm', { port: proxyPort }), 'info');
   await sleep(RTSP_WARMUP_MS);
   liveOn = true;
-  liveToggle.textContent = t('live.stop');
+  syncLiveToggleButton();
   startStackPolling();
   if (isTauri()) {
     void invoke('ai_bridge_update', {
@@ -548,7 +578,7 @@ async function startLive(): Promise<void> {
 
 async function stopLive(): Promise<void> {
   liveOn = false;
-  liveToggle.textContent = t('live.start');
+  syncLiveToggleButton();
   stopStackPolling();
   telePlayer.stop();
   widePlayer.stop();
@@ -751,6 +781,218 @@ diagWatchOnly.onchange = () => {
 };
 syncDiagFlagsUi();
 
+type UpdateStatusDto = {
+  appVersion: string;
+  ahead: number;
+  hasPrevious: boolean;
+  lastCheckUnix: number | null;
+  tools: { ok: boolean; missing: string[] };
+  headShort: string | null;
+  remoteShort: string | null;
+};
+
+type UpdateCheckDto = {
+  ahead: number;
+  headShort: string;
+  remoteShort: string;
+  log: string[];
+  tools: { ok: boolean; missing: string[] };
+};
+
+type UpdateApplyDto = {
+  version: string;
+  log: string[];
+  currentExe: string;
+};
+
+const updateDot = byId('update-dot');
+const updateStatusLabel = byId('update-status-label');
+const updateVersionLine = byId('update-version-line');
+const updateCheckLine = byId('update-check-line');
+const updateToolsLine = byId('update-tools-line');
+const updateLog = byId('update-log');
+const updateCheckBtn = byId<HTMLButtonElement>('update-check-btn');
+const updateApplyBtn = byId<HTMLButtonElement>('update-apply-btn');
+const updateRollbackBtn = byId<HTMLButtonElement>('update-rollback-btn');
+const updateAutoCheck = byId<HTMLInputElement>('update-auto-check');
+
+const UPDATE_AUTO_KEY = 'dwarf-update-auto-check';
+const UPDATE_AUTO_MS = 5 * 60 * 1000;
+let updateBusy = false;
+let updateAutoTimer: number | null = null;
+
+function loadUpdateAutoPref(): boolean {
+  try {
+    const raw = localStorage.getItem(UPDATE_AUTO_KEY);
+    if (raw == null) return true;
+    return raw === '1' || raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function saveUpdateAutoPref(on: boolean): void {
+  try {
+    localStorage.setItem(UPDATE_AUTO_KEY, on ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
+function appendUpdateLog(lines: string[]): void {
+  const prev = updateLog.textContent?.trim() ? `${updateLog.textContent.trim()}\n` : '';
+  updateLog.textContent = prev + lines.join('\n');
+  updateLog.scrollTop = updateLog.scrollHeight;
+}
+
+function formatLastCheck(unix: number | null): string {
+  if (unix == null || unix <= 0) return '';
+  const d = new Date(unix * 1000);
+  return d.toLocaleString();
+}
+
+function paintUpdateStatus(st: UpdateStatusDto, aheadOverride?: number): void {
+  const ahead = aheadOverride ?? st.ahead;
+  updateVersionLine.textContent = `Version ${st.appVersion}`;
+  const checked = formatLastCheck(st.lastCheckUnix);
+  updateCheckLine.textContent = checked ? `Zuletzt geprüft: ${checked}` : '';
+  if (!st.tools.ok) {
+    updateToolsLine.textContent = `Fehlt: ${st.tools.missing.join(', ')}`;
+    updateDot.className = 'update-dot is-err';
+  } else {
+    updateToolsLine.textContent = 'Werkzeuge: git, node, rust ok';
+  }
+  if (ahead > 0) {
+    updateStatusLabel.textContent = tef('settings.updates.available', { n: ahead });
+    updateDot.className = 'update-dot is-pending';
+    updateApplyBtn.disabled = !st.tools.ok || updateBusy;
+  } else {
+    updateStatusLabel.textContent = t('settings.updates.current');
+    if (st.tools.ok) updateDot.className = 'update-dot is-ok';
+    updateApplyBtn.disabled = true;
+  }
+  updateRollbackBtn.disabled = !st.hasPrevious || updateBusy;
+}
+
+async function refreshUpdateStatus(): Promise<UpdateStatusDto | null> {
+  if (!isTauri()) {
+    updateStatusLabel.textContent = 'Nur in der Desktop-App';
+    updateDot.className = 'update-dot';
+    updateCheckBtn.disabled = true;
+    updateApplyBtn.disabled = true;
+    updateRollbackBtn.disabled = true;
+    updateAutoCheck.disabled = true;
+    return null;
+  }
+  try {
+    const st = await invoke<UpdateStatusDto>('update_status');
+    paintUpdateStatus(st);
+    return st;
+  } catch (e) {
+    updateStatusLabel.textContent = e instanceof Error ? e.message : String(e);
+    updateDot.className = 'update-dot is-err';
+    return null;
+  }
+}
+
+async function runUpdateCheck(opts: { silent: boolean }): Promise<void> {
+  if (!isTauri() || updateBusy) return;
+  updateBusy = true;
+  updateCheckBtn.disabled = true;
+  if (!opts.silent) appendUpdateLog([t('settings.updates.checking')]);
+  else appendUpdateLog([t('settings.updates.autoCheck')]);
+  try {
+    const res = await invoke<UpdateCheckDto>('update_check');
+    if (!opts.silent || res.ahead > 0) appendUpdateLog(res.log);
+    else appendUpdateLog([`Auto-Check: aktuell (${res.headShort})`]);
+    const st = await refreshUpdateStatus();
+    if (st) paintUpdateStatus(st, res.ahead);
+  } catch (e) {
+    appendUpdateLog([e instanceof Error ? e.message : String(e)]);
+    if (!opts.silent) throw e;
+  } finally {
+    updateBusy = false;
+    updateCheckBtn.disabled = false;
+    await refreshUpdateStatus();
+  }
+}
+
+function stopUpdateAutoTimer(): void {
+  if (updateAutoTimer != null) {
+    window.clearInterval(updateAutoTimer);
+    updateAutoTimer = null;
+  }
+}
+
+function startUpdateAutoTimer(): void {
+  stopUpdateAutoTimer();
+  if (!isTauri() || !updateAutoCheck.checked) return;
+  updateAutoTimer = window.setInterval(() => {
+    void runUpdateCheck({ silent: true });
+  }, UPDATE_AUTO_MS);
+}
+
+updateAutoCheck.checked = loadUpdateAutoPref();
+updateAutoCheck.onchange = () => {
+  saveUpdateAutoPref(updateAutoCheck.checked);
+  startUpdateAutoTimer();
+};
+
+updateCheckBtn.onclick = () =>
+  run(async () => {
+    await runUpdateCheck({ silent: false });
+  });
+
+updateApplyBtn.onclick = () =>
+  run(async () => {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateApplyBtn.disabled = true;
+    updateCheckBtn.disabled = true;
+    appendUpdateLog([t('settings.updates.applying')]);
+    try {
+      const res = await invoke<UpdateApplyDto>('update_apply');
+      appendUpdateLog(res.log);
+      appendUpdateLog([`Neue Version ${res.version} — starte current …`]);
+      await invoke('update_relaunch_current');
+    } catch (e) {
+      appendUpdateLog([e instanceof Error ? e.message : String(e)]);
+      throw e;
+    } finally {
+      updateBusy = false;
+      updateCheckBtn.disabled = false;
+      await refreshUpdateStatus();
+    }
+  });
+
+updateRollbackBtn.onclick = () =>
+  run(async () => {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateRollbackBtn.disabled = true;
+    appendUpdateLog([t('settings.updates.rollbacking')]);
+    try {
+      const res = await invoke<UpdateApplyDto>('update_rollback');
+      appendUpdateLog(res.log);
+      appendUpdateLog(['Starte vorherige Version …']);
+      await invoke('update_relaunch_current');
+    } catch (e) {
+      appendUpdateLog([e instanceof Error ? e.message : String(e)]);
+      throw e;
+    } finally {
+      updateBusy = false;
+      await refreshUpdateStatus();
+    }
+  });
+
+void refreshUpdateStatus().then(() => {
+  startUpdateAutoTimer();
+  // Erster Auto-Check nach kurzer Pause (nicht sofort mit Start kollidieren)
+  if (isTauri() && updateAutoCheck.checked) {
+    window.setTimeout(() => void runUpdateCheck({ silent: true }), 15_000);
+  }
+});
+
 uiTheme.onchange = () => {
   applyTheme(uiTheme.value as Theme);
   cliLog(tef('cli.theme', { theme: uiTheme.value }), 'info');
@@ -758,8 +1000,7 @@ uiTheme.onchange = () => {
 
 uiLang.onchange = () => {
   setLang(uiLang.value as Lang);
-  // Live-Button-Text an aktuellen Zustand anpassen
-  liveToggle.textContent = liveOn ? t('live.stop') : t('live.start');
+  syncLiveToggleButton();
   if (!liveOn) liveStatus.textContent = t('live.none');
   if (!dwarf.connected) byId('status').textContent = t('status.disconnected');
   syncCamLabels();
@@ -1251,6 +1492,7 @@ const gotoDec = byId<HTMLInputElement>('goto-dec');
 const skyMapEl = byId('aladin-lite-div');
 const skyOfflineHint = byId('sky-offline-hint');
 const skyCredit = byId('sky-credit');
+const skyCatalogCredit = byId('sky-catalog-credit');
 const skyFovLabel = byId('sky-fov-label');
 const skyViewfinder = byId<HTMLInputElement>('sky-viewfinder');
 const skyTargetBar = byId('sky-target-bar');
@@ -1366,9 +1608,9 @@ function setLocMarker(lat: number, lon: number, pan: boolean): void {
   if (!locMarker) {
     locMarker = L.circleMarker(ll, {
       radius: 8,
-      color: '#7eb8d8',
+      color: '#e24b3d',
       weight: 2,
-      fillColor: '#2a6f97',
+      fillColor: '#a03028',
       fillOpacity: 0.95,
     }).addTo(locMap);
   } else {
@@ -1462,11 +1704,79 @@ function updateSkyTargetBar(entry: CatalogEntry | null): void {
   }
   const { lat, lon } = observerLatLon();
   const meta = entryMeta(entry, lat, lon);
+  const alias = primaryAlias(entry);
   skyTargetBar.hidden = false;
   skyTargetName.textContent = entry.name;
   const type = TYPE_LABELS[entry.type] ?? entry.type;
-  const mag = entry.mag != null ? ` · mag ${entry.mag}` : '';
-  skyTargetMeta.textContent = `${type}${mag} · ${meta.text}`;
+  const mag = entry.mag != null ? `mag ${entry.mag}` : null;
+  const vis =
+    entry.kind === 'solar'
+      ? 'Sonnensystem'
+      : lat == null || lon == null
+        ? 'Standort fehlt'
+        : meta.visible
+          ? `Sichtbar · ∠ ${Math.round(meta.alt ?? 0)}°`
+          : 'Nicht sichtbar';
+  skyTargetMeta.textContent = [alias, type, mag, vis].filter(Boolean).join(' · ');
+}
+
+function updateSkyTargetBarManual(name: string, meta: string): void {
+  skyTargetBar.hidden = false;
+  skyTargetName.textContent = name;
+  skyTargetMeta.textContent = meta;
+}
+
+/** Kartenmitte nach Schwenken: Katalogtreffer oder SIMBAD / Koordinaten. */
+function onSkyCenterChanged(ev: SkyCenterEvent): void {
+  if (!ev.userMove) return;
+
+  gotoRa.value = String(Number(ev.ra.toFixed(6)));
+  gotoDec.value = String(Number(ev.dec.toFixed(6)));
+
+  if (ev.labelSource === 'simbad' && ev.label) {
+    selectedCatalog = null;
+    applySkyTargetLabel(ev.ra, ev.dec, ev.label);
+    updateSkyTargetBarManual(ev.label, `SIMBAD · RA ${ev.ra.toFixed(3)}° · Dec ${ev.dec.toFixed(3)}°`);
+    renderCatalogList();
+    return;
+  }
+
+  const fov = DWARF3_FOV[getFovLens()];
+  const maxSep = Math.max(0.35, Math.min(fov.width, fov.height) * 0.6);
+  const hit = nearestCatalogDso(CATALOG, ev.ra, ev.dec, maxSep);
+  if (hit) {
+    cancelSimbadLookup();
+    selectedCatalog = hit.entry;
+    applySkyTargetLabel(ev.ra, ev.dec, hit.entry.name);
+    updateSkyTargetBar(hit.entry);
+    skyTargetMeta.textContent = `${skyTargetMeta.textContent} · unter Fadenkreuz`;
+    renderCatalogList();
+    return;
+  }
+
+  const starHit = nearestBrightStar(BRIGHT_STARS, ev.ra, ev.dec);
+  if (starHit) {
+    cancelSimbadLookup();
+    selectedCatalog = null;
+    const alias = starHit.star.aliases?.[0];
+    const label = alias ? `${starHit.star.name} (${alias})` : starHit.star.name;
+    applySkyTargetLabel(ev.ra, ev.dec, label);
+    updateSkyTargetBarManual(
+      label,
+      `Stern · mag ${starHit.star.mag.toFixed(2)} · lokal · RA ${ev.ra.toFixed(3)}° · Dec ${ev.dec.toFixed(3)}°`,
+    );
+    renderCatalogList();
+    return;
+  }
+
+  selectedCatalog = null;
+  const coords = ev.label ?? `RA ${ev.ra.toFixed(3)}° · Dec ${ev.dec.toFixed(3)}°`;
+  applySkyTargetLabel(ev.ra, ev.dec, coords);
+  updateSkyTargetBarManual(
+    coords,
+    ev.dragging ? 'Kartenmitte…' : 'Kartenmitte · kein lokaler Treffer — SIMBAD folgt',
+  );
+  renderCatalogList();
 }
 
 function selectCatalogEntry(entry: CatalogEntry): void {
@@ -1507,8 +1817,9 @@ function renderCatalogList(): void {
   if (items.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'catalog-empty';
-    empty.textContent =
-      catalogTab === 'favorites'
+    empty.textContent = catalogSearch.value.trim()
+      ? 'Keine Treffer für diese Suche'
+      : catalogTab === 'favorites'
         ? 'Keine Favoriten — Herz in der Liste tippen'
         : catalogTab === 'recommended'
           ? 'Keine Empfehlungen (Standort setzen oder Filter lockern)'
@@ -1525,7 +1836,31 @@ function renderCatalogList(): void {
     const meta = entryMeta(entry, lat, lon);
     const fav = favorites.has(entry.id);
     const type = TYPE_LABELS[entry.type] ?? '';
-    li.innerHTML = `<div class="catalog-row"><div class="catalog-main"><span class="catalog-name">${entry.name}</span><span class="coords">${type}${entry.mag != null ? ` · mag ${entry.mag}` : ''} · ${meta.text}</span></div><button type="button" class="catalog-fav" title="Favorit" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '♥' : '♡'}</button></div>`;
+    const alias = primaryAlias(entry);
+    const hasLoc = lat != null && lon != null;
+    const visClass =
+      entry.kind === 'solar' ? 'is-up' : !hasLoc ? 'is-down' : meta.visible ? 'is-up' : 'is-down';
+    const visLabel =
+      entry.kind === 'solar'
+        ? 'Sonnensystem'
+        : !hasLoc
+          ? 'Standort fehlt'
+          : meta.visible
+            ? 'Sichtbar'
+            : 'Nicht sichtbar';
+    const windowHint =
+      entry.kind === 'dso' && meta.visible && meta.text.includes('–')
+        ? meta.text.split('·')[0]?.trim()
+        : null;
+    const bits = [
+      `<span class="catalog-vis ${visClass}">${visLabel}</span>`,
+      alias,
+      type,
+      entry.mag != null ? `mag ${entry.mag}` : null,
+      hasLoc && meta.alt != null ? `∠ ${Math.round(meta.alt)}°` : null,
+      windowHint,
+    ].filter(Boolean);
+    li.innerHTML = `<div class="catalog-row"><div class="catalog-main"><span class="catalog-name">${entry.name}</span><span class="coords">${bits.join(' · ')}</span></div><button type="button" class="catalog-fav" title="Favorit" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '♥' : '♡'}</button></div>`;
     li.onclick = () => selectCatalogEntry(entry);
     li.querySelector('.catalog-fav')?.addEventListener('click', (ev) => toggleFavorite(entry.id, ev));
     catalogList.appendChild(li);
@@ -1535,10 +1870,12 @@ function renderCatalogList(): void {
 function setSkyPanelVisible(visible: boolean, hint: string): void {
   skyMapEl.toggleAttribute('hidden', !visible);
   skyCredit.toggleAttribute('hidden', !visible);
+  skyCatalogCredit.toggleAttribute('hidden', !visible);
   skyOfflineHint.hidden = visible;
   skyOfflineHint.textContent = hint;
   if (visible) {
     skyCredit.textContent = skyCreditText();
+    skyCatalogCredit.textContent = catalogCreditText();
     skyFovLabel.textContent = fovLabel();
     skyViewfinder.checked = isViewfinderVisible();
   }
@@ -1555,6 +1892,14 @@ async function syncSkyMapPanel(): Promise<void> {
       setFovLens(getFovLens());
       if (selectedCatalog?.kind === 'dso') {
         centerSkyOn(selectedCatalog.ra, selectedCatalog.dec, selectedCatalog.name);
+        updateSkyTargetBar(selectedCatalog);
+      } else if (selectedCatalog) {
+        updateSkyTargetBar(selectedCatalog);
+      } else {
+        // Standardziel (Orion) — Bezeichnung trotzdem zeigen
+        skyTargetBar.hidden = false;
+        skyTargetName.textContent = 'M42 Orionnebel';
+        skyTargetMeta.textContent = 'Nebel · Standardansicht';
       }
       requestAnimationFrame(() => refreshSkyMapSize());
       return;
@@ -1649,6 +1994,7 @@ document.querySelector('.atlas-sky-toolbar')?.addEventListener('click', (event) 
   }
 });
 skyViewfinder.onchange = () => setViewfinderVisible(skyViewfinder.checked);
+setSkyCenterListener(onSkyCenterChanged);
 filterMinAlt.oninput = () => applyTargetFiltersFromUi();
 filterMaxMag.oninput = () => applyTargetFiltersFromUi();
 filterOnlyVisible.onchange = () => applyTargetFiltersFromUi();
@@ -1735,8 +2081,9 @@ byId('stack-stop').onclick = () =>
 liveToggle.onclick = () =>
   run(async () => {
     if (liveOn) await stopLive();
-    else await startLive();
   });
+
+syncLiveToggleButton();
 
 let repeat: number | undefined;
 

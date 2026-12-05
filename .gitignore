@@ -14,6 +14,12 @@ dist-ssr/
 **/src-tauri/gen/
 target/
 
+# Lokale Release-Builds (Assets nur auf GitHub Releases hochladen)
+release/**/*.msi
+release/**/*.exe
+release/**/*.dmg
+release/**/*.app/
+
 # Electron-Altstand
 app-electron/out/
 app-electron/dist/

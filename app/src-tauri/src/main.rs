@@ -5,6 +5,7 @@ mod ai_bridge;
 mod liveview;
 mod thumbnail;
 mod transfer;
+mod updater;
 
 use ai_bridge::AiBridgeState;
 use liveview::LiveviewState;
@@ -126,6 +127,39 @@ fn ai_bridge_clear_log(state: State<'_, AiBridgeState>) {
     ai_bridge::clear_log(&state);
 }
 
+#[tauri::command]
+async fn update_status() -> Result<updater::UpdateStatus, String> {
+    tauri::async_runtime::spawn_blocking(updater::status)
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn update_check() -> Result<updater::UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::check)
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn update_apply() -> Result<updater::UpdateApplyResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::apply)
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+async fn update_rollback() -> Result<updater::UpdateApplyResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::rollback)
+        .await
+        .map_err(|e| format!("Interner Fehler: {e}"))?
+}
+
+#[tauri::command]
+fn update_relaunch_current() -> Result<(), String> {
+    updater::launch_current_and_exit()
+}
+
 fn main() {
     let ai = AiBridgeState::default();
     if let Err(e) = ai.start_server() {
@@ -153,7 +187,12 @@ fn main() {
             ai_bridge_port,
             ai_bridge_update,
             ai_bridge_log,
-            ai_bridge_clear_log
+            ai_bridge_clear_log,
+            update_status,
+            update_check,
+            update_apply,
+            update_rollback,
+            update_relaunch_current
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Start der App");

@@ -1,0 +1,522 @@
+//! Git-Pull-Updates (Mandy-Stil): Repo unter LocalAppData, Build, current/previous.
+
+use serde::Serialize;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const REPO_URL: &str = "https://github.com/Jaulustus/Dwarflab-Desktop.git";
+const REPO_BRANCH: &str = "main";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolPrereqs {
+    pub git: bool,
+    pub node: bool,
+    pub npm: bool,
+    pub rustc: bool,
+    pub cargo: bool,
+    pub ok: bool,
+    pub missing: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatus {
+    pub app_version: String,
+    pub repo_path: String,
+    pub current_path: String,
+    pub previous_path: String,
+    pub has_previous: bool,
+    pub repo_ready: bool,
+    pub head_short: Option<String>,
+    pub remote_short: Option<String>,
+    pub ahead: u32,
+    pub last_check_unix: Option<u64>,
+    pub tools: ToolPrereqs,
+    pub log_tail: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub ahead: u32,
+    pub head_short: String,
+    pub remote_short: String,
+    pub log: Vec<String>,
+    pub tools: ToolPrereqs,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateApplyResult {
+    pub version: String,
+    pub log: Vec<String>,
+    pub current_exe: String,
+}
+
+fn data_root() -> Result<PathBuf, String> {
+    let base = dirs::data_local_dir().ok_or("LocalAppData nicht gefunden")?;
+    Ok(base.join("DwarfDesktop"))
+}
+
+fn repo_dir() -> Result<PathBuf, String> {
+    Ok(data_root()?.join("repo"))
+}
+
+fn current_dir() -> Result<PathBuf, String> {
+    Ok(data_root()?.join("current"))
+}
+
+fn previous_dir() -> Result<PathBuf, String> {
+    Ok(data_root()?.join("previous"))
+}
+
+fn state_file() -> Result<PathBuf, String> {
+    Ok(data_root()?.join("update-state.json"))
+}
+
+fn ensure_dirs() -> Result<(), String> {
+    let root = data_root()?;
+    fs::create_dir_all(&root).map_err(|e| format!("Ordner anlegen: {e}"))?;
+    fs::create_dir_all(current_dir()?).map_err(|e| format!("current: {e}"))?;
+    Ok(())
+}
+
+fn which_ok(cmd: &str) -> bool {
+    #[cfg(windows)]
+    let finder = "where";
+    #[cfg(not(windows))]
+    let finder = "which";
+    Command::new(finder)
+        .arg(cmd)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+pub fn check_tools() -> ToolPrereqs {
+    let git = which_ok("git");
+    let node = which_ok("node");
+    let npm = which_ok("npm");
+    let rustc = which_ok("rustc");
+    let cargo = which_ok("cargo");
+    let mut missing = Vec::new();
+    if !git {
+        missing.push("git".into());
+    }
+    if !node {
+        missing.push("node".into());
+    }
+    if !npm {
+        missing.push("npm".into());
+    }
+    if !rustc {
+        missing.push("rustc".into());
+    }
+    if !cargo {
+        missing.push("cargo".into());
+    }
+    let ok = missing.is_empty();
+    ToolPrereqs {
+        git,
+        node,
+        npm,
+        rustc,
+        cargo,
+        ok,
+        missing,
+    }
+}
+
+fn run_capture(cmd: &str, args: &[&str], cwd: Option<&Path>) -> Result<(i32, String), String> {
+    let mut c = Command::new(cmd);
+    c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(dir) = cwd {
+        c.current_dir(dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = c
+        .output()
+        .map_err(|e| format!("Befehl fehlgeschlagen ({cmd}): {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.trim().is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&err);
+    }
+    let code = out.status.code().unwrap_or(-1);
+    Ok((code, text))
+}
+
+fn run_ok(cmd: &str, args: &[&str], cwd: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
+    log.push(format!("$ {cmd} {}", args.join(" ")));
+    let (code, text) = run_capture(cmd, args, cwd)?;
+    for line in text.lines() {
+        if !line.trim().is_empty() {
+            log.push(line.to_string());
+        }
+    }
+    if code != 0 {
+        return Err(format!("{cmd} beendet mit Code {code}"));
+    }
+    Ok(())
+}
+
+fn git_short(repo: &Path, rev: &str) -> Option<String> {
+    let (code, text) = run_capture("git", &["rev-parse", "--short", rev], Some(repo)).ok()?;
+    if code != 0 {
+        return None;
+    }
+    Some(text.trim().to_string())
+}
+
+fn commits_ahead(repo: &Path) -> Result<u32, String> {
+    let (code, text) = run_capture(
+        "git",
+        &["rev-list", "--count", &format!("HEAD..origin/{REPO_BRANCH}")],
+        Some(repo),
+    )?;
+    if code != 0 {
+        return Err(format!("git rev-list: {text}"));
+    }
+    text.trim()
+        .parse()
+        .map_err(|_| format!("Ungültige Ahead-Zahl: {}", text.trim()))
+}
+
+fn ensure_repo(log: &mut Vec<String>) -> Result<PathBuf, String> {
+    ensure_dirs()?;
+    let repo = repo_dir()?;
+    if repo.join(".git").is_dir() {
+        log.push(format!("Repo vorhanden: {}", repo.display()));
+        run_ok(
+            "git",
+            &["remote", "set-url", "origin", REPO_URL],
+            Some(&repo),
+            log,
+        )
+        .ok();
+        return Ok(repo);
+    }
+    if repo.exists() {
+        fs::remove_dir_all(&repo).map_err(|e| format!("Altes Repo entfernen: {e}"))?;
+    }
+    fs::create_dir_all(data_root()?).map_err(|e| e.to_string())?;
+    log.push(format!("Klone {REPO_URL} …"));
+    run_ok(
+        "git",
+        &[
+            "clone",
+            "--branch",
+            REPO_BRANCH,
+            "--single-branch",
+            REPO_URL,
+            repo.to_str().ok_or("Repo-Pfad")?,
+        ],
+        None,
+        log,
+    )?;
+    Ok(repo)
+}
+
+fn read_last_check() -> Option<u64> {
+    let path = state_file().ok()?;
+    let raw = fs::read_to_string(path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    v.get("lastCheckUnix")?.as_u64()
+}
+
+fn write_last_check(ts: u64) {
+    if let Ok(path) = state_file() {
+        let _ = fs::write(
+            path,
+            serde_json::json!({ "lastCheckUnix": ts }).to_string(),
+        );
+    }
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
+    if dst.exists() {
+        fs::remove_dir_all(dst)?;
+    }
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+fn find_built_exe(app_dir: &Path) -> Result<PathBuf, String> {
+    let release = app_dir.join("src-tauri").join("target").join("release");
+    #[cfg(windows)]
+    let name = "dwarf-control.exe";
+    #[cfg(not(windows))]
+    let name = "dwarf-control";
+    let exe = release.join(name);
+    if exe.is_file() {
+        return Ok(exe);
+    }
+    Err(format!(
+        "Build-Ausgabe nicht gefunden: {}",
+        exe.display()
+    ))
+}
+
+fn install_build_to_current(app_dir: &Path, log: &mut Vec<String>) -> Result<PathBuf, String> {
+    let exe_src = find_built_exe(app_dir)?;
+    let cur = current_dir()?;
+    let prev = previous_dir()?;
+
+    if cur.exists() && cur.read_dir().map(|mut d| d.next().is_some()).unwrap_or(false) {
+        log.push("Sichere current → previous …".into());
+        copy_dir_recursive(&cur, &prev).map_err(|e| format!("Backup previous: {e}"))?;
+    }
+
+    if cur.exists() {
+        fs::remove_dir_all(&cur).map_err(|e| format!("current leeren: {e}"))?;
+    }
+    fs::create_dir_all(&cur).map_err(|e| e.to_string())?;
+
+    let exe_name = exe_src
+        .file_name()
+        .ok_or("exe name")?
+        .to_string_lossy()
+        .to_string();
+    let exe_dst = cur.join(&exe_name);
+    fs::copy(&exe_src, &exe_dst).map_err(|e| format!("Exe kopieren: {e}"))?;
+    log.push(format!("Installiert: {}", exe_dst.display()));
+
+    // Ressourcen neben der exe (falls vorhanden)
+    let resources = app_dir
+        .join("src-tauri")
+        .join("target")
+        .join("release")
+        .join("resources");
+    if resources.is_dir() {
+        let dest_res = cur.join("resources");
+        copy_dir_recursive(&resources, &dest_res).map_err(|e| format!("resources: {e}"))?;
+    }
+
+    Ok(exe_dst)
+}
+
+fn read_pkg_version(app_dir: &Path) -> String {
+    let path = app_dir.join("package.json");
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("version")?.as_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+}
+
+pub fn status() -> Result<UpdateStatus, String> {
+    let tools = check_tools();
+    let _ = ensure_dirs();
+    let repo = repo_dir()?;
+    let repo_ready = repo.join(".git").is_dir();
+    let mut head_short = None;
+    let mut remote_short = None;
+    let mut ahead = 0u32;
+    if repo_ready && tools.git {
+        let _ = run_capture("git", &["fetch", "origin", REPO_BRANCH], Some(&repo));
+        head_short = git_short(&repo, "HEAD");
+        remote_short = git_short(&repo, &format!("origin/{REPO_BRANCH}"));
+        ahead = commits_ahead(&repo).unwrap_or(0);
+    }
+    let prev = previous_dir()?;
+    Ok(UpdateStatus {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        repo_path: repo.display().to_string(),
+        current_path: current_dir()?.display().to_string(),
+        previous_path: prev.display().to_string(),
+        has_previous: prev.join("dwarf-control.exe").is_file()
+            || prev
+                .read_dir()
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false),
+        repo_ready,
+        head_short,
+        remote_short,
+        ahead,
+        last_check_unix: read_last_check(),
+        tools,
+        log_tail: vec![],
+    })
+}
+
+pub fn check() -> Result<UpdateCheckResult, String> {
+    let tools = check_tools();
+    let mut log = Vec::new();
+    if !tools.git {
+        return Err(format!(
+            "Git fehlt. Bitte installieren: {}",
+            tools.missing.join(", ")
+        ));
+    }
+    let repo = ensure_repo(&mut log)?;
+    run_ok("git", &["fetch", "origin", REPO_BRANCH], Some(&repo), &mut log)?;
+    let ahead = commits_ahead(&repo)?;
+    let head_short = git_short(&repo, "HEAD").unwrap_or_else(|| "?".into());
+    let remote_short =
+        git_short(&repo, &format!("origin/{REPO_BRANCH}")).unwrap_or_else(|| "?".into());
+    write_last_check(now_unix());
+    if ahead == 0 {
+        log.push("Aktuell — keine neuen Commits.".into());
+    } else {
+        log.push(format!("{ahead} Commit(s) verfügbar."));
+        let (_, oneline) = run_capture(
+            "git",
+            &[
+                "log",
+                "--oneline",
+                &format!("HEAD..origin/{REPO_BRANCH}"),
+            ],
+            Some(&repo),
+        )?;
+        for line in oneline.lines().take(15) {
+            log.push(line.to_string());
+        }
+    }
+    Ok(UpdateCheckResult {
+        ahead,
+        head_short,
+        remote_short,
+        log,
+        tools,
+    })
+}
+
+pub fn apply() -> Result<UpdateApplyResult, String> {
+    let tools = check_tools();
+    let mut log = Vec::new();
+    if !tools.ok {
+        return Err(format!(
+            "Build-Werkzeuge fehlen: {}. Git, Node.js und Rust (inkl. Visual Studio Build Tools) werden für Updates benötigt.",
+            tools.missing.join(", ")
+        ));
+    }
+    let repo = ensure_repo(&mut log)?;
+    run_ok("git", &["fetch", "origin", REPO_BRANCH], Some(&repo), &mut log)?;
+    let ahead = commits_ahead(&repo)?;
+    if ahead == 0 {
+        log.push("Nichts zu aktualisieren.".into());
+        return Err("Bereits aktuell — keine neuen Commits.".into());
+    }
+
+    run_ok(
+        "git",
+        &["pull", "--ff-only", "origin", REPO_BRANCH],
+        Some(&repo),
+        &mut log,
+    )?;
+
+    let app_dir = repo.join("app");
+    if !app_dir.is_dir() {
+        return Err("Im Repo fehlt der Ordner app/.".into());
+    }
+
+    // Version bump
+    run_ok(
+        "node",
+        &["scripts/bump-version.mjs"],
+        Some(&app_dir),
+        &mut log,
+    )?;
+
+    // Dependencies + Build
+    let (npm_code, _) = run_capture("npm", &["ci"], Some(&app_dir))?;
+    if npm_code != 0 {
+        log.push("npm ci fehlgeschlagen — versuche npm install …".into());
+        run_ok("npm", &["install"], Some(&app_dir), &mut log)?;
+    } else {
+        log.push("npm ci ok".into());
+    }
+
+    run_ok("npm", &["run", "build"], Some(&app_dir), &mut log)?;
+
+    let exe = install_build_to_current(&app_dir, &mut log)?;
+    let version = read_pkg_version(&app_dir);
+    write_last_check(now_unix());
+    log.push(format!("Fertig. Version {version}"));
+
+    Ok(UpdateApplyResult {
+        version,
+        log,
+        current_exe: exe.display().to_string(),
+    })
+}
+
+pub fn rollback() -> Result<UpdateApplyResult, String> {
+    let mut log = Vec::new();
+    let prev = previous_dir()?;
+    let cur = current_dir()?;
+    #[cfg(windows)]
+    let exe_name = "dwarf-control.exe";
+    #[cfg(not(windows))]
+    let exe_name = "dwarf-control";
+
+    if !prev.join(exe_name).is_file() {
+        return Err("Keine vorherige Version unter previous/ gefunden.".into());
+    }
+
+    // current beiseite (optional temp), previous → current
+    let stash = data_root()?.join("current-failed");
+    if cur.exists() {
+        if stash.exists() {
+            let _ = fs::remove_dir_all(&stash);
+        }
+        fs::rename(&cur, &stash).map_err(|e| format!("current sichern: {e}"))?;
+        log.push("Aktuelle Version nach current-failed verschoben.".into());
+    }
+    copy_dir_recursive(&prev, &cur).map_err(|e| format!("Rollback kopieren: {e}"))?;
+    log.push("previous → current wiederhergestellt.".into());
+
+    let exe = cur.join(exe_name);
+    Ok(UpdateApplyResult {
+        version: "(previous)".into(),
+        log,
+        current_exe: exe.display().to_string(),
+    })
+}
+
+pub fn launch_current_and_exit() -> Result<(), String> {
+    let cur = current_dir()?;
+    #[cfg(windows)]
+    let exe = cur.join("dwarf-control.exe");
+    #[cfg(not(windows))]
+    let exe = cur.join("dwarf-control");
+    if !exe.is_file() {
+        return Err("Keine current-Exe zum Starten.".into());
+    }
+    Command::new(&exe)
+        .current_dir(&cur)
+        .spawn()
+        .map_err(|e| format!("Start fehlgeschlagen: {e}"))?;
+    std::process::exit(0);
+}

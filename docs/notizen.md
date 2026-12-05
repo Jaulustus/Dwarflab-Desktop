@@ -6,6 +6,14 @@
 - `app-electron/` – früherer Electron-Stand
 - `docs/` – Notizen
 
+## Version / Installer / Updates (Stand 05.12.2026)
+- **Grundversion:** `1.0.0` — Windows-MSI via `cd app && npm run build` → `src-tauri/target/release/bundle/msi/`
+- GitHub-Release-Tag: `v1.0.0` (aktueller Stand als Baseline-Installer)
+- **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version` / `node scripts/bump-version.mjs`
+- **Updates in der App (Einstellungen):** Git-Pull wie Mandy — Klon unter `%LOCALAPPDATA%/DwarfDesktop/repo`, Build, Kopie nach `current/`, Rollback aus `previous/`
+- Voraussetzungen für Updates: **Git, Node.js, Rust (+ VS Build Tools)**. Ohne diese Tools bleibt nur die MSI-Installation nutzbar.
+- Repo: `https://github.com/Jaulustus/Dwarflab-Desktop.git` (Branch `main`)
+
 ## Referenzen und Lizenzen
 | Ordner | Quelle | Stand | Lizenz | Code übernehmen? |
 |---|---|---|---|---|
@@ -52,11 +60,12 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Proxy cached VPS/SPS/PPS und schickt sie beim Client-Connect mit; Stall nur mit Client
 - Neue Abhängigkeit: `@yume-chan/libde265` (LGPL-3.0 — WASM austauschbar)
 
-## Atlas / Astro (Stand 04.12.2026)
+## Atlas / Astro (Stand 05.12.2026)
 - Manueller Fokus in Einstellungen (−/+ Schritt bzw. halten)
-- Atlas-Tab: Standortkarte (Leaflet/OSM, Klick), PC-GPS oder manuell → Höhe via Open-Elevation (Fallback OpenTopoData) → `system.setLocation` (DWARF hat kein GPS), Kalibrierung, Messier-Katalog + Sonne/Mond, GoTo, Live-Stacking Start/Stop (Tele, `irIndex` = Filter, ohne `forceStart`)
+- Atlas-Tab: Standortkarte (Leaflet/OSM, Klick), PC-GPS oder manuell → Höhe via Open-Elevation (Fallback OpenTopoData) → `system.setLocation` (DWARF hat kein GPS), Kalibrierung, Katalog + Sonne/Mond, GoTo, Live-Stacking Start/Stop (Tele, `irIndex` = Filter, ohne `forceStart`)
 - Neue Abhängigkeit: `leaflet` (OpenStreetMap-Karte ohne API-Key)
-- Katalog: `app/src/catalog.json` (offline, klein; RA/Dec in Grad) — Suche + Filter; **keine** Daten aus der offiziellen DWARFLAB-App
+- Katalog: `app/src/catalog.json` aus **OpenNGC** (CC-BY-SA 4.0, Mattia Verga) via `npm run build:catalog` — helles Set (mag ≤ 12 + Nebel mit Größe); Suche NGC/M/Aliase; **keine** Daten aus der offiziellen DWARFLAB-App
+- Himmelskarte: Größenkreise/-ellipsen (`MajAx`/`MinAx`) für ausgedehnte DSOs im Viewport (Aladin graphicOverlay)
 - Atlas-Workspace: Himmelskarte + Sidebar (Empfohlen/Favoriten/Katalog, Typfilter, Zielfilter, Sichtbarkeit)
 - Stufe 2 (optional online): Aladin Lite + Viewfinder Tele/Weit; ohne Netz ausgeblendet, GoTo bleibt offline nutzbar
 - GoTo: Standort erneut senden; **Kalibrierung Pflicht** (sonst oft SDK `-11505` „GoTo failed“); Fehlercodes auf DE gemappt
@@ -64,6 +73,11 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Geräte-Rückmeldungen: Antwort-`code < 0` und Astro-Notify → deutsche Meldung (`dwarf-errors.ts`); Kalibrierungs-Ergebnis (Az/Alt)
 - Viewfinder: Tele **2,95°×1,66°**, Weit **40,48°×30,36°** (öffentliche Specs)
 - Am Gerät: Live OK; GoTo ohne Kalibrierung schlägt fehl (erwartet)
+
+### OpenNGC (Katalog)
+| Komponente | Lizenz | Konsequenz |
+|---|---|---|
+| OpenNGC DB ([mattiaverga/OpenNGC](https://github.com/mattiaverga/OpenNGC)) | **CC-BY-SA 4.0** | Attribution in UI + Notizen; abgeleitetes `catalog.json` unter gleicher Lizenz nutzbar/weitergebbar (ShareAlike). Roh-CSV nur in `.cache/` (gitignore). |
 
 ## Aladin Lite / HiPS — Lizenz & Nutzung (geprüft 04.12.2026)
 Quellen: [cds-astro/aladin-lite](https://github.com/cds-astro/aladin-lite), [Aladin Lite Doc](https://cds-astro.github.io/aladin-lite/), [HiPS usage / IVOA](https://www.ivoa.net/documents/HiPS/), Survey-`properties` z. B. [DSS2 color](https://alasky.cds.unistra.fr/DSS/DSSColor/properties).

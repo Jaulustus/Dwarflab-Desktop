@@ -1,6 +1,6 @@
 {
   "name": "dwarf-control",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Dwarf Desktop — inoffizielle Desktop-App zur Steuerung des DWARF 3",
@@ -10,6 +10,8 @@
     "ui:dev": "vite",
     "ui:build": "vite build",
     "typecheck": "tsc --noEmit",
+    "build:catalog": "node scripts/build-catalog.mjs",
+    "bump:version": "node scripts/bump-version.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

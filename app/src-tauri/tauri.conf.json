@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Dwarf Desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "de.dwarfdesktop.app",
   "build": {
     "beforeDevCommand": "npm run ui:dev",
@@ -10,15 +10,37 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Dwarf Desktop", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600 }],
+    "windows": [
+      {
+        "title": "Dwarf Desktop",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 600
+      }
+    ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://aladin.cds.unistra.fr; worker-src 'self' blob: https://aladin.cds.unistra.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost ws: http://127.0.0.1:* http://localhost:* https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://api.open-elevation.com https://api.opentopodata.org https://aladin.cds.unistra.fr https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://aladin.cds.unistra.fr; worker-src 'self' blob: https://aladin.cds.unistra.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost ws: http://127.0.0.1:* http://localhost:* https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://api.open-elevation.com https://api.opentopodata.org https://aladin.cds.unistra.fr https://alasky.cds.unistra.fr https://alasky.u-strasbg.fr https://simbad.cds.unistra.fr https://simbad.u-strasbg.fr https://cds.unistra.fr https://cdsweb.u-strasbg.fr https://github.com https://api.github.com"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "app", "dmg"],
-    "windows": { "wix": { "language": "de-DE" } },
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "targets": [
+      "msi",
+      "app",
+      "dmg"
+    ],
+    "windows": {
+      "wix": {
+        "language": "de-DE"
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
