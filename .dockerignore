@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/target
+**/.git
+**/release
+app-electron
+referenzen
+**/*.md
+!README.md
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

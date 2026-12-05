@@ -16,6 +16,7 @@
   <a href="#features">Features</a> ·
   <a href="#technik">Technik</a> ·
   <a href="#schnellstart">Schnellstart</a> ·
+  <a href="#linux-unter-windows-wsl--docker">Linux (WSL / Docker)</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#lizenz">Lizenz</a>
 </p>
@@ -139,6 +140,89 @@ npm run build
 ```
 
 Windows: **MSI** (WiX). macOS-DMG: auf einem Mac bauen.
+
+---
+
+## Linux unter Windows (WSL / Docker)
+
+Du brauchst **keinen** eigenen Linux-PC. Am einfachsten: **GitHub Actions**-ZIP laden — oder lokal mit **WSL** / **Docker** bauen.
+
+### A) CI-Pakete herunterladen (einfachste Variante)
+
+1. [Actions → Linux release packages](https://github.com/Jaulustus/Dwarflab-Desktop/actions/workflows/linux-release.yml) öffnen
+2. Letzten grünen Lauf → **Artifacts** → `dwarf-desktop-linux-v1.0.0`
+3. ZIP entpacken: `.deb` und/oder `.AppImage`
+
+Auf einer echten Linux-Maschine installieren:
+
+```bash
+# Debian / Ubuntu
+sudo apt install ./dwarf-desktop_*.deb
+# oder
+chmod +x ./Dwarf*.AppImage && ./Dwarf*.AppImage
+```
+
+### B) In WSL bauen & installieren (Ubuntu)
+
+Braucht [WSL2](https://learn.microsoft.com/windows/wsl/install) mit Ubuntu (z. B. `Ubuntu-24.04`).
+
+**1. Einmalig: sudo ohne Passwort-Prompt** (sonst hängt apt bei nicht-interaktiven Builds):
+
+```powershell
+wsl -d Ubuntu-24.04
+# in WSL:
+echo "$USER ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/nopasswd
+```
+
+**2. Von Windows-PowerShell bauen** (Repo-Root):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\scripts\build-linux-wsl.ps1
+```
+
+Ergebnis: `release\v1.0.0\*.deb` und `*.AppImage`.
+
+**3. In WSL installieren:**
+
+```bash
+cd /mnt/c/Users/<du>/Desktop/Dwarflabs/release/v1.0.0
+sudo apt install ./*.deb
+# starten (Windows 11 + WSLg → GUI; Binary heißt meist dwarf-control)
+dwarf-control
+# installierte Binaries anzeigen, falls unsicher:
+dpkg -L dwarf-control 2>/dev/null | grep bin/ || dpkg -L "$(dpkg -I ./*.deb | awk '/Package:/{print $2}')" | grep bin/
+```
+
+**Hinweise**
+
+- GUI braucht **WSLg** (Windows 11) oder einen X-Server unter Windows 10.
+- DWARF und PC im **selben Netz**; aus WSL die LAN-IP / DWARF-WLAN (`192.168.88.1`) nutzen, nicht `localhost`.
+- Erster Build installiert Node/Rust/WebKit und kann **20–40 Minuten** dauern.
+
+### C) Mit Docker Desktop bauen
+
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) muss **laufen**. Baut nur die Pakete (keine vollständige GUI in der Container-Umgebung).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\scripts\build-linux-docker.ps1
+```
+
+Oder manuell vom Repo-Root:
+
+```powershell
+docker build -f app\scripts\Dockerfile.linux -t dwarf-desktop-linux-build .
+docker run --rm -v "${PWD}\release\v1.0.0:/out" dwarf-desktop-linux-build
+```
+
+Danach `release\v1.0.0\*.deb` / `*.AppImage` auf Linux (oder nach WSL) kopieren und wie unter **A** installieren.
+
+| Weg | Braucht | Ergebnis |
+|---|---|---|
+| GitHub Actions | Browser + GitHub-Login | Artifact-ZIP |
+| WSL-Skript | Ubuntu-WSL + sudo | Lokal `release/v1.0.0` + optional Installation in WSL |
+| Docker-Skript | Docker Desktop | Lokal `release/v1.0.0`-Pakete |
+
+Linux-Pakete sind **nur in der CI gebaut** — am Gerät bitte selbst prüfen, sobald du kannst.
 
 ---
 

@@ -1,0 +1,33 @@
+# Build Linux .deb + .AppImage for Dwarf Desktop (from Windows/macOS/Linux with Docker).
+# Usage (repo root):
+#   docker build -f app/scripts/Dockerfile.linux -t dwarf-desktop-linux-build .
+#   docker run --rm -v "%CD%/release:/out" dwarf-desktop-linux-build
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential curl wget file ca-certificates \
+    libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+    librsvg2-dev libayatana-appindicator3-dev patchelf libxdo-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node 20
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Rust
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+WORKDIR /src
+COPY app/package.json app/package-lock.json ./
+RUN npm ci
+
+COPY app/ ./
+RUN npm run typecheck \
+    && node scripts/bump-version.mjs --set 1.0.0 \
+    && npm run build
+
+# Copy packages to /out when the container runs (bind-mount host release/)
+CMD ["bash", "-lc", "mkdir -p /out && cp -v src-tauri/target/release/bundle/deb/*.deb /out/ && cp -v src-tauri/target/release/bundle/appimage/*.AppImage /out/ && ls -la /out/"]

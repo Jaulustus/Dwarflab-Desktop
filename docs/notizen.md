@@ -13,6 +13,8 @@
 - Linux: DEB + AppImage (**am Gerät ungetestet**; CI-Build ok 05.12.2026). Ohne Linux-PC:
   - **GitHub Actions:** `.github/workflows/linux-release.yml` — Run [#1](https://github.com/Jaulustus/Dwarflab-Desktop/actions/runs/47509055398) erfolgreich; Artifact `dwarf-desktop-linux-v1.0.0` (~85 MB ZIP mit `.deb` + `.AppImage`) herunterladen
   - **WSL:** `app/scripts/build-linux-wsl.ps1` (braucht sudo ohne Passwort-Prompt)
+  - **Docker:** `app/scripts/build-linux-docker.ps1` + `Dockerfile.linux`
+  - Anleitung EN/DE: README-Abschnitte „Linux (WSL / Docker)“
   - Prompt falls echte Linux-VM: `docs/cursor-prompt-linux-release.md`
 - GitHub-Release-Tag: `v1.0.0` (Baseline-Installer aller Plattformen)
 - **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version`
