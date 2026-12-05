@@ -537,6 +537,27 @@ pub fn apply(mut on_progress: impl FnMut(&str)) -> Result<UpdateApplyResult, Str
         &mut log,
         &mut on_progress,
     )?;
+    // Lokale Reste eines abgebrochenen Bumps (package.json etc.) verwerfen,
+    // sonst scheitert pull mit „local changes would be overwritten“.
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        "②b Lokale Arbeitskopie zurücksetzen …",
+    );
+    run_ok_progress(
+        "git",
+        &["reset", "--hard", "HEAD"],
+        Some(&repo),
+        &mut log,
+        &mut on_progress,
+    )?;
+    let _ = run_ok_progress(
+        "git",
+        &["clean", "-fd"],
+        Some(&repo),
+        &mut log,
+        &mut on_progress,
+    );
     let ahead = commits_ahead(&repo)?;
     if ahead == 0 {
         progress_phase(&mut on_progress, &mut log, "Nichts zu aktualisieren.");
