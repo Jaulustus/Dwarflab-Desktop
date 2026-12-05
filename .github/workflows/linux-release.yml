@@ -1,5 +1,5 @@
-# Linux DEB + AppImage von Windows aus: Workflow hier anstoßen (Actions → Run workflow)
-# oder per Push auf main. Artefakte unter Actions → Artifacts herunterladen.
+# Linux DEB + AppImage von Windows aus: Workflow anstoßen oder Push auf main.
+# Artefakte → Release anhängen.
 name: Linux release packages
 
 on:
@@ -55,24 +55,29 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Ensure version 1.0.0
-        run: node scripts/bump-version.mjs --set 1.0.0
+      - name: Read version
+        id: ver
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building Linux packages for v$VER"
 
       - name: Tauri build (deb + appimage)
         run: npm run build
 
       - name: Collect artifacts
         run: |
-          mkdir -p ../release/v1.0.0
-          cp -v src-tauri/target/release/bundle/deb/*.deb ../release/v1.0.0/ || true
-          cp -v src-tauri/target/release/bundle/appimage/*.AppImage ../release/v1.0.0/ || true
-          ls -la ../release/v1.0.0/
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p "../release/v${VER}"
+          cp -v src-tauri/target/release/bundle/deb/*.deb "../release/v${VER}/" || true
+          cp -v src-tauri/target/release/bundle/appimage/*.AppImage "../release/v${VER}/" || true
+          ls -la "../release/v${VER}/"
 
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:
-          name: dwarf-desktop-linux-v1.0.0
+          name: dwarf-desktop-linux-v${{ steps.ver.outputs.version }}
           path: |
-            release/v1.0.0/*.deb
-            release/v1.0.0/*.AppImage
+            release/v${{ steps.ver.outputs.version }}/*.deb
+            release/v${{ steps.ver.outputs.version }}/*.AppImage
           if-no-files-found: error
