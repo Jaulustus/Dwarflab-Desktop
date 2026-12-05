@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Unofficial desktop app for Windows &amp; macOS</strong><br />
+  <strong>Unofficial desktop app for Windows, macOS &amp; Linux</strong><br />
   Control your <a href="https://dwarflab.com/">DWARFLAB DWARF&nbsp;3</a> smart telescope from your computer —
   live view, camera, atlas/astro, file transfer.
 </p>
@@ -22,7 +22,7 @@
 
 <p align="center">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-0B6E4F?style=flat-square" />
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-1B1F24?style=flat-square" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-1B1F24?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/Tauri%202-Rust%20%2B%20TypeScript-5B9FD4?style=flat-square" />
   <img alt="Device" src="https://img.shields.io/badge/DWARF%203-unofficial-C45C26?style=flat-square" />
 </p>
@@ -41,7 +41,7 @@
 - **Large live view** (tele, wide, stack preview)
 - **Keyboard & mouse** for fine control
 - **Multitask** with Stellarium, logs, downloads
-- **One app** for Windows and macOS
+- **One app** for Windows, macOS, and Linux
 
 **Tauri 2** — slim native shell, Rust where the webview falls short (RTSP, transfer, later Bluetooth), TypeScript for the UI.
 
@@ -64,11 +64,28 @@
 | Transfer (HTTP `/DWARF3/`, FileZilla-style) | ✅ |
 | Settings: appearance, language (EN/DE), device log | ✅ |
 | Settings: Git-Pull updates + rollback (needs Git/Node/Rust) | ✅ |
-| Version **1.0.0** baseline; MSI via `npm run build` | ✅ |
+| Version **1.0.0** baseline installers | ✅ MSI / DMG / DEB+AppImage (Linux **untested**) |
 
 ### Planned
 - Network discovery, Wi‑Fi setup via Bluetooth  
-- macOS DMG release path / CI for MSI uploads
+- CI for multi-platform release uploads  
+- Device testing of Linux packages
+
+---
+
+## Installers & updates (v1.0.0)
+
+| Platform | Installer | Built on |
+|---|---|---|
+| **Windows** | `.msi` (+ optional portable `.exe`) | Windows (`cd app && npm run build`) |
+| **macOS** | `.dmg` / `.app` | Mac — see `docs/cursor-prompt-mac-release.md` |
+| **Linux** | `.deb` + `.AppImage` | Linux — see `docs/cursor-prompt-linux-release.md` (**smoke-test pending**) |
+
+**Baseline:** GitHub Release tag **`v1.0.0`** = first installable build.
+
+**In-app updates (Settings → Updates):** after install, the app can **git-pull** `main` from GitHub, bump the version (`1.0.9` → `1.1.0`), rebuild locally, and keep a **previous** copy for rollback. This needs **Git, Node.js, and Rust** on the machine (plus VS Build Tools on Windows / Xcode CLT on macOS / build deps on Linux). Without those tools, use a new installer from Releases instead.
+
+Auto-check every **5 minutes** can be toggled in Settings.
 
 **Live notes:** Hardware HEVC in WebView2 is often black/noisy — the app uses a software decoder by default. Tele RTSP (`ch0`) may stay silent after `OPEN_CAMERA` alone; the app primes tele exposure, then settles to the preview value once the proxy client is connected so the firmware publishes the stream.
 

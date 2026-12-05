@@ -7,11 +7,14 @@
 - `docs/` – Notizen
 
 ## Version / Installer / Updates (Stand 05.12.2026)
-- **Grundversion:** `1.0.0` — Windows-MSI via `cd app && npm run build` → `src-tauri/target/release/bundle/msi/`
-- GitHub-Release-Tag: `v1.0.0` (aktueller Stand als Baseline-Installer)
-- **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version` / `node scripts/bump-version.mjs`
-- **Updates in der App (Einstellungen):** Git-Pull wie Mandy — Klon unter `%LOCALAPPDATA%/DwarfDesktop/repo`, Build, Kopie nach `current/`, Rollback aus `previous/`
-- Voraussetzungen für Updates: **Git, Node.js, Rust (+ VS Build Tools)**. Ohne diese Tools bleibt nur die MSI-Installation nutzbar.
+- **Grundversion:** `1.0.0` — Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage` (`tauri.conf.json`)
+- Windows: `cd app && npm run build` → `src-tauri/target/release/bundle/msi/` (+ `dwarf-control.exe`)
+- macOS: Prompt `docs/cursor-prompt-mac-release.md` → DMG
+- Linux: Prompt `docs/cursor-prompt-linux-release.md` → DEB + AppImage (**noch ungetestet**; nur auf Linux-Maschine bauen)
+- GitHub-Release-Tag: `v1.0.0` (Baseline-Installer aller Plattformen)
+- **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version`
+- **Updates in der App (Einstellungen):** Git-Pull wie Mandy — Klon unter LocalAppData/`DwarfDesktop/repo` (Windows) bzw. entspr. `dirs::data_local_dir`, Build, `current/` / `previous/`, Auto-Check 5 Min.
+- Voraussetzungen für Updates: **Git, Node.js, Rust** (+ VS Build Tools / Xcode CLT / Linux-dev-Pakete). Sonst nur neuer Installer aus Releases.
 - Repo: `https://github.com/Jaulustus/Dwarflab-Desktop.git` (Branch `main`)
 
 ## Referenzen und Lizenzen

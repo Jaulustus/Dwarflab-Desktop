@@ -18,6 +18,8 @@ target/
 release/**/*.msi
 release/**/*.exe
 release/**/*.dmg
+release/**/*.deb
+release/**/*.AppImage
 release/**/*.app/
 
 # Electron-Altstand
