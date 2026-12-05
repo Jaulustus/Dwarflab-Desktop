@@ -373,7 +373,41 @@
           <div class="page-card settings-page">
             <h2 data-i18n="settings.title">Einstellungen</h2>
 
-            <details class="settings-block" data-settings-section="appearance" open>
+            <details class="settings-block settings-updates" data-settings-section="updates" open>
+              <summary>
+                <h3 id="settings-updates-title" data-i18n="settings.updates">Updates</h3>
+              </summary>
+              <p class="muted settings-hint" data-i18n="settings.updates.hint">
+                Grundversion per MSI (v1). Weitere Updates ziehen Commits von GitHub und bauen die App lokal neu
+                (Git, Node.js, Rust nötig).
+              </p>
+              <div class="update-status-row">
+                <span id="update-dot" class="update-dot" aria-hidden="true"></span>
+                <strong id="update-status-label" data-i18n="settings.updates.unknown">Status unbekannt</strong>
+              </div>
+              <p id="update-version-line" class="muted settings-hint">Version —</p>
+              <p id="update-check-line" class="muted settings-hint"></p>
+              <p id="update-tools-line" class="muted settings-hint"></p>
+              <label class="setting-row toggle-row">
+                <span data-i18n="settings.updates.auto">Alle 5 Min. automatisch prüfen</span>
+                <input id="update-auto-check" type="checkbox" checked />
+              </label>
+              <div class="btn-row update-actions">
+                <button type="button" id="update-check-btn" data-i18n="settings.updates.check">Jetzt prüfen</button>
+                <button type="button" id="update-apply-btn" data-i18n="settings.updates.apply" disabled>
+                  Update ziehen
+                </button>
+                <button type="button" id="update-rollback-btn" data-i18n="settings.updates.rollback" disabled>
+                  Vorherige Version
+                </button>
+              </div>
+              <label class="setting-row">
+                <span data-i18n="settings.updates.log">Ausgabe</span>
+              </label>
+              <pre id="update-log" class="update-log" aria-live="polite"></pre>
+            </details>
+
+            <details class="settings-block" data-settings-section="appearance">
               <summary>
                 <h3 id="settings-appearance-title" data-i18n="settings.appearance">Darstellung</h3>
               </summary>
@@ -453,39 +487,7 @@
               </label>
             </details>
 
-            <details class="settings-block settings-updates" data-settings-section="updates" open>
-              <summary>
-                <h3 id="settings-updates-title" data-i18n="settings.updates">Updates</h3>
-              </summary>
-              <p class="muted settings-hint" data-i18n="settings.updates.hint">
-                Grundversion per MSI (v1). Weitere Updates ziehen Commits von GitHub und bauen die App lokal neu
-                (Git, Node.js, Rust nötig).
-              </p>
-              <div class="update-status-row">
-                <span id="update-dot" class="update-dot" aria-hidden="true"></span>
-                <strong id="update-status-label" data-i18n="settings.updates.unknown">Status unbekannt</strong>
-              </div>
-              <p id="update-version-line" class="muted settings-hint">Version —</p>
-              <p id="update-check-line" class="muted settings-hint"></p>
-              <p id="update-tools-line" class="muted settings-hint"></p>
-              <label class="setting-row toggle-row">
-                <span data-i18n="settings.updates.auto">Alle 5 Min. automatisch prüfen</span>
-                <input id="update-auto-check" type="checkbox" checked />
-              </label>
-              <div class="btn-row update-actions">
-                <button type="button" id="update-check-btn" data-i18n="settings.updates.check">Jetzt prüfen</button>
-                <button type="button" id="update-apply-btn" data-i18n="settings.updates.apply" disabled>
-                  Update ziehen
-                </button>
-                <button type="button" id="update-rollback-btn" data-i18n="settings.updates.rollback" disabled>
-                  Vorherige Version
-                </button>
-              </div>
-              <label class="setting-row">
-                <span data-i18n="settings.updates.log">Ausgabe</span>
-              </label>
-              <pre id="update-log" class="update-log" aria-live="polite"></pre>
-            </details>
+            
 
             <details class="settings-block" data-settings-section="diag">
               <summary>
