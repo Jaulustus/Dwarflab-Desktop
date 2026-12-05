@@ -79,16 +79,16 @@ Status-Spalte bezieht sich auf **unsere Desktop-App**.
 
 | Feature | Status | Notiz |
 |---------|--------|-------|
-| Sternenkarte RA/Dec-Gitter | nein | bei uns: Erd-Standortkarte (OSM) |
-| Objekt suchen / Kataloglisten | teil | Messier + Sonne/Mond; kein großer NGC/GAIA-Katalog |
-| Tabs Empfohlen / Favoriten / Dwarflab | nein | |
-| Typfilter (Nebel, Galaxie, Sternhaufen, Planet, …) | nein | |
-| Sichtbarkeit / Höhe / Zeitfenster pro Objekt | nein | |
-| GoTo / Capture-Shortcut am Objekt | teil | GoTo; kein Capture-Workflow |
-| Viewfinder-FOV (DWARF 3 Tele ≈ 2.95°×1.66°) | nein | |
-| Astro-Mosaik (Skalierung, Zeit-Schätzung) | nein | |
-| Zielfilter (Datum/Nacht, Magnitude, Höhe, Azimut) | nein | |
-| Gespeicherte Filter | nein | |
+| Sternenkarte RA/Dec-Gitter | teil | Aladin Lite (online) + Coo-Grid; Standort weiter OSM |
+| Objekt suchen / Kataloglisten | teil | Offline Messier + Sonne/Mond; kein DWARFLAB-/GAIA-Bulk |
+| Tabs Empfohlen / Favoriten / Dwarflab | teil | Empfohlen + Favoriten + Katalog (kein proprietärer Dwarflab-Tab) |
+| Typfilter (Nebel, Galaxie, Sternhaufen, Planet, …) | ja | |
+| Sichtbarkeit / Höhe / Zeitfenster pro Objekt | teil | Höhe + grobes Zeitfenster aus Standort |
+| GoTo / Capture-Shortcut am Objekt | teil | GoTo (+ Leiste); kein Capture-Workflow |
+| Viewfinder-FOV (DWARF 3 Tele ≈ 2.95°×1.66°) | ja | Tele/Weit umschaltbar (Weit 40.48°×30.36°) |
+| Astro-Mosaik (Skalierung, Zeit-Schätzung) | nein | bewusst später |
+| Zielfilter (Datum/Nacht, Magnitude, Höhe, Azimut) | teil | Höhe, Magnitude, nur sichtbar; kein Azimut-Kompass |
+| Gespeicherte Filter | teil | letzte Zielfilter in localStorage |
 
 ## Fokus (Live-Overlay der Offiziellen)
 

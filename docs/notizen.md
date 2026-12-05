@@ -56,10 +56,30 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Manueller Fokus in Einstellungen (−/+ Schritt bzw. halten)
 - Atlas-Tab: Standortkarte (Leaflet/OSM, Klick), PC-GPS oder manuell → Höhe via Open-Elevation (Fallback OpenTopoData) → `system.setLocation` (DWARF hat kein GPS), Kalibrierung, Messier-Katalog + Sonne/Mond, GoTo, Live-Stacking Start/Stop (Tele, `irIndex` = Filter, ohne `forceStart`)
 - Neue Abhängigkeit: `leaflet` (OpenStreetMap-Karte ohne API-Key)
-- Katalog: `app/src/catalog.json` (offline); RA/Dec in Grad
+- Katalog: `app/src/catalog.json` (offline, klein; RA/Dec in Grad) — Suche + Filter; **keine** Daten aus der offiziellen DWARFLAB-App
+- Atlas-Workspace: Himmelskarte + Sidebar (Empfohlen/Favoriten/Katalog, Typfilter, Zielfilter, Sichtbarkeit)
+- Stufe 2 (optional online): Aladin Lite + Viewfinder Tele/Weit; ohne Netz ausgeblendet, GoTo bleibt offline nutzbar
+- GoTo: Standort erneut senden; **Kalibrierung Pflicht** (sonst oft SDK `-11505` „GoTo failed“); Fehlercodes auf DE gemappt
 - Notify-Status: Kalibrierung / GoTo / Stacking in Atlas-Leiste
 - Geräte-Rückmeldungen: Antwort-`code < 0` und Astro-Notify → deutsche Meldung (`dwarf-errors.ts`); Kalibrierungs-Ergebnis (Az/Alt)
-- Am Gerät noch nicht geprüft
+- Viewfinder: Tele **2,95°×1,66°**, Weit **40,48°×30,36°** (öffentliche Specs)
+- Am Gerät: Live OK; GoTo ohne Kalibrierung schlägt fehl (erwartet)
+
+## Aladin Lite / HiPS — Lizenz & Nutzung (geprüft 04.12.2026)
+Quellen: [cds-astro/aladin-lite](https://github.com/cds-astro/aladin-lite), [Aladin Lite Doc](https://cds-astro.github.io/aladin-lite/), [HiPS usage / IVOA](https://www.ivoa.net/documents/HiPS/), Survey-`properties` z. B. [DSS2 color](https://alasky.cds.unistra.fr/DSS/DSSColor/properties).
+
+| Komponente | Lizenz / Regel | Konsequenz für uns |
+|---|---|---|
+| **Aladin Lite** (JS/WASM) | **LGPL-3.0-or-later** (CDS, Unistra/CNRS) | Dynamisch vom CDS-CDN laden (kein Fork/kein Bundle großer Builds ins Git). LGPL-Hinweise in Notizen/README; Library-Quelle bleibt CDS. |
+| **Nutzungsbedingungen UI** | Einbinden & GUI anpassen erlaubt — **Aladin-Logo und -Link unten rechts unverändert lassen** | Kein Entfernen/Überdecken des Logos. |
+| **HiPS-Kacheln** (Himmelsbilder) | Pro Survey in `properties`: `obs_copyright`, `obs_ack`, `hips_copyright`, oft `hips_license` (z. B. ODbL-1.0). IVOA: Rechte der Originaldaten + HiPS-Ersteller; Spiegeln nur wenn `hips_status` clonable & Rechte erlauben. | **Nur online streamen**, keine HiPS-Spiegelung und keine großen Kachelpakete im Repo. Kurzcredit in der UI. |
+| **Default-Survey DSS2 color** (`P/DSS2/color`) | `obs_copyright`: Digitized Sky Survey – STScI/NASA, Colored & Healpixed by CDS; `hips_copyright`: CNRS/Unistra; `hips_license`: ODbL-1.0; langer `obs_ack` (STScI/DSS). | Credit: „CDS Aladin Sky Atlas, Unistra/CNRS – DSS colored (STScI/NASA)“. |
+| **Umverteilung HiPS** | CDS erlaubt Redistribution nur unter den in den HiPS-Regeln genannten Bedingungen (u. a. Status clonable, Copyright erhalten). | Wir spiegeln nicht; nur Client-Zugriff zur Laufzeit. |
+
+**CSP (eng, in `tauri.conf.json`):**
+- Script/WASM: `https://aladin.cds.unistra.fr` (+ `'wasm-unsafe-eval'`, `worker-src` blob)
+- HiPS: `https://alasky.cds.unistra.fr`, `https://alasky.u-strasbg.fr` (img + connect)
+- Kein HiPS-/Aladin-Vendor im Repo; Script zur Laufzeit von CDS `…/api/v3/latest/aladin.js` (versionierte CDN-Pfade derzeit 404).
 
 ## Verbindung (Stand 04.12.2026)
 - Connect/Disconnect als Umschalter (nur ein Button sichtbar)
@@ -78,7 +98,8 @@ Die App nutzt `@alikh/dwarflab-sdk` (MIT) als npm-Paket. Beim Weitergeben der Ap
 - Enthält Abgleich „offiziell vs. Desktop“ und vorgeschlagene nächste Schritte
 
 ## Noch offen
-- Livebild, Stacker, Atlas/GoTo/Kalibrierung am Gerät verifizieren; ggf. Software-H.265-Fallback
-- Funktionen laut `offizielle-app-ui.md` nachziehen (Anzahl/Zeit, Fokusposition, Katalog/FOV, …)
+- Livebild, Stacker, Atlas/GoTo/Kalibrierung am Gerät verifizieren
+- Aladin-Himmelskarte + Tele-FOV online am Gerät prüfen (CSP/Tiles)
+- Funktionen laut `offizielle-app-ui.md` nachziehen (Fokusposition, größerer Katalog, …)
 - WLAN-Einrichtung per Bluetooth
 - Installer: MSI (Windows), DMG (Mac)

@@ -2,7 +2,35 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import {
+  TYPE_LABELS,
+  entryMeta,
+  filterCatalog,
+  loadFavorites,
+  loadTargetFilters,
+  saveFavorites,
+  saveTargetFilters,
+  type CatalogEntry,
+  type CatalogTab,
+  type TargetFilters,
+  type TypeFilter,
+} from './atlas-catalog';
+import {
+  centerSkyOn,
+  clearSkyTarget,
+  ensureSkyMap,
+  fovLabel,
+  getFovLens,
+  isSkyMapReady,
+  isViewfinderVisible,
+  refreshSkyMapSize,
+  setFovLens,
+  setViewfinderVisible,
+  skyCreditText,
+  type FovLens,
+} from './atlas-sky';
 import catalogData from './catalog.json';
+import { formatThrownDeviceError } from './dwarf-errors';
 import {
   COUNT_DEFAULT,
   COUNT_MAX,
@@ -57,10 +85,6 @@ import {
   localHomeDir,
   pickLocalDir,
 } from './transfer';
-
-type CatalogEntry =
-  | { id: string; name: string; kind: 'dso'; ra: number; dec: number }
-  | { id: string; name: string; kind: 'solar'; solarIndex: number };
 
 const CATALOG = catalogData as CatalogEntry[];
 
@@ -173,6 +197,10 @@ function syncConnectButtons(connected: boolean): void {
   disconnectBtn.toggleAttribute('hidden', !connected);
 }
 
+let lastCalibrated = false;
+let lastCalibrationLabel: string | null = null;
+let lastLoggedDeviceAlert = '';
+
 const dwarf = new DwarfService((status) => {
   let text = status.connected
     ? getLang() === 'en'
@@ -190,8 +218,28 @@ const dwarf = new DwarfService((status) => {
   syncConnectButtons(status.connected);
   renderAtlasStatus(status);
   if (status.deviceAlert) {
-    cliLog(status.deviceAlert.text, status.deviceAlert.level === 'ok' ? 'ok' : status.deviceAlert.level);
+    const alertKey = `${status.deviceAlert.level}:${status.deviceAlert.text}`;
+    if (alertKey !== lastLoggedDeviceAlert) {
+      lastLoggedDeviceAlert = alertKey;
+      cliLog(
+        status.deviceAlert.text,
+        status.deviceAlert.level === 'ok' ? 'ok' : status.deviceAlert.level,
+      );
+    }
   }
+  // Kalibrierung belegt die Tele-Kamera → Live fällt aus.
+  // Nach Erfolg ODER Fehlschlag wieder zum Livebild.
+  if (status.calibrated && !lastCalibrated) {
+    void restoreLiveAfterAstro('erfolgreicher Kalibrierung');
+  }
+  if (
+    status.calibrationLabel === 'Kalibrierung: fehlgeschlagen' &&
+    lastCalibrationLabel !== status.calibrationLabel
+  ) {
+    void restoreLiveAfterAstro('fehlgeschlagener Kalibrierung');
+  }
+  lastCalibrated = status.calibrated;
+  lastCalibrationLabel = status.calibrationLabel;
   if (isTauri()) {
     void invoke('ai_bridge_update', {
       connected: status.connected,
@@ -267,6 +315,43 @@ async function logStream(camera: 'tele' | 'wide'): Promise<void> {
   }
 }
 
+let liveRestoreBusy = false;
+
+/** Nach Kalibrierung (ok/fail): zum Live-Tab und Kamerabild wiederherstellen. */
+async function restoreLiveAfterAstro(reason: string): Promise<void> {
+  if (liveRestoreBusy) return;
+  liveRestoreBusy = true;
+  // Immer zurück zur Kamera-Ansicht (Atlas → Live).
+  showTab('live');
+  cliLog(`Zurück zum Livebild nach ${reason}…`, 'info');
+  try {
+    if (!dwarf.connected) return;
+    if (!liveOn || !proxyPort) {
+      await startLive();
+      cliLog(`Live nach ${reason} gestartet`, 'ok');
+      return;
+    }
+    await dwarf.goLive();
+    cliLog(await dwarf.rearmStreams('both'), 'info');
+    await sleep(RTSP_WARMUP_MS);
+    await restartStream('wide');
+    await sleep(400);
+    await restartStream('tele');
+    await sleep(800);
+    await dwarf.kickTeleRtsp(previewExpIndex('tele', '0.5'), 120, { alreadyPrimed: true });
+    cliLog(`Live nach ${reason} neu gestartet`, 'ok');
+  } catch (error) {
+    cliLog(
+      `Live nach ${reason} nicht wiederhergestellt: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      'warn',
+    );
+  } finally {
+    liveRestoreBusy = false;
+  }
+}
+
 const telePlayer = new HevcLivePlayer(
   byId<HTMLVideoElement>('video-tele'),
   (text) => {
@@ -316,15 +401,15 @@ async function run(action: () => Promise<void>): Promise<void> {
     await action();
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
-    const text = error instanceof Error ? error.message : String(error);
+    const text = formatThrownDeviceError(error);
     message.textContent = text;
     cliLog(text, 'error');
+    // Atlas-Leiste: deviceAlert setzen, sonst überschreibt renderAtlasStatus
+    // gleich wieder z. B. „Standort übernommen“ und der Fehler verschwindet.
+    dwarf.reportError(text);
     const transferStatusEl = document.getElementById('transfer-status');
     if (transferStatusEl && !byId('view-transfer').hasAttribute('hidden')) {
       transferStatusEl.textContent = text;
-    }
-    if (!byId('view-atlas').hasAttribute('hidden')) {
-      setAtlasStatus(text, 'error');
     }
   }
 }
@@ -734,6 +819,7 @@ function showTab(tab: AppTab): void {
   if (tab === 'atlas') {
     renderCatalogList();
     refreshLocMapSize();
+    void syncSkyMapPanel();
   }
 }
 
@@ -1159,10 +1245,38 @@ const locLon = byId<HTMLInputElement>('loc-lon');
 const locAlt = byId<HTMLInputElement>('loc-alt');
 const catalogSearch = byId<HTMLInputElement>('catalog-search');
 const catalogList = byId('catalog-list');
+const catalogTypeFilters = byId('catalog-type-filters');
 const gotoRa = byId<HTMLInputElement>('goto-ra');
 const gotoDec = byId<HTMLInputElement>('goto-dec');
+const skyMapEl = byId('aladin-lite-div');
+const skyOfflineHint = byId('sky-offline-hint');
+const skyCredit = byId('sky-credit');
+const skyFovLabel = byId('sky-fov-label');
+const skyViewfinder = byId<HTMLInputElement>('sky-viewfinder');
+const skyTargetBar = byId('sky-target-bar');
+const skyTargetName = byId('sky-target-name');
+const skyTargetMeta = byId('sky-target-meta');
+const filterMinAlt = byId<HTMLInputElement>('filter-min-alt');
+const filterMinAltOut = byId('filter-min-alt-out');
+const filterMaxMag = byId<HTMLInputElement>('filter-max-mag');
+const filterMaxMagOut = byId('filter-max-mag-out');
+const filterOnlyVisible = byId<HTMLInputElement>('filter-only-visible');
 
 let selectedCatalog: CatalogEntry | null = null;
+let catalogTab: CatalogTab = 'recommended';
+let catalogType: TypeFilter = 'all';
+let favorites = loadFavorites();
+let targetFilters: TargetFilters = loadTargetFilters();
+let skySyncRunning = false;
+
+function observerLatLon(): { lat: number | null; lon: number | null } {
+  const lat = Number(locLat.value);
+  const lon = Number(locLon.value);
+  return {
+    lat: Number.isFinite(lat) ? lat : null,
+    lon: Number.isFinite(lon) ? lon : null,
+  };
+}
 
 const DEFAULT_MAP_CENTER: L.LatLngExpression = [51.16, 10.45];
 const DEFAULT_MAP_ZOOM = 5;
@@ -1341,41 +1455,223 @@ function readPcLocation(): Promise<{ lat: number; lon: number; alt?: number }> {
   });
 }
 
-function formatCoords(entry: CatalogEntry): string {
-  if (entry.kind === 'solar') return 'Sonnensystem';
-  return `RA ${entry.ra.toFixed(3)}° · Dec ${entry.dec.toFixed(3)}°`;
+function updateSkyTargetBar(entry: CatalogEntry | null): void {
+  if (!entry) {
+    skyTargetBar.hidden = true;
+    return;
+  }
+  const { lat, lon } = observerLatLon();
+  const meta = entryMeta(entry, lat, lon);
+  skyTargetBar.hidden = false;
+  skyTargetName.textContent = entry.name;
+  const type = TYPE_LABELS[entry.type] ?? entry.type;
+  const mag = entry.mag != null ? ` · mag ${entry.mag}` : '';
+  skyTargetMeta.textContent = `${type}${mag} · ${meta.text}`;
+}
+
+function selectCatalogEntry(entry: CatalogEntry): void {
+  selectedCatalog = entry;
+  if (entry.kind === 'dso') {
+    gotoRa.value = String(entry.ra);
+    gotoDec.value = String(entry.dec);
+    if (isSkyMapReady()) centerSkyOn(entry.ra, entry.dec, entry.name);
+  } else {
+    gotoRa.value = '';
+    gotoDec.value = '';
+    clearSkyTarget();
+  }
+  updateSkyTargetBar(entry);
+  renderCatalogList();
+}
+
+function toggleFavorite(id: string, event: Event): void {
+  event.stopPropagation();
+  if (favorites.has(id)) favorites.delete(id);
+  else favorites.add(id);
+  saveFavorites(favorites);
+  renderCatalogList();
 }
 
 function renderCatalogList(): void {
-  const q = catalogSearch.value.trim().toLowerCase();
-  const items = CATALOG.filter((e) => !q || e.name.toLowerCase().includes(q) || e.id.includes(q));
+  const { lat, lon } = observerLatLon();
+  const items = filterCatalog(CATALOG, {
+    tab: catalogTab,
+    type: catalogType,
+    query: catalogSearch.value,
+    favorites,
+    filters: targetFilters,
+    lat,
+    lon,
+  });
   catalogList.innerHTML = '';
+  if (items.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'catalog-empty';
+    empty.textContent =
+      catalogTab === 'favorites'
+        ? 'Keine Favoriten — Herz in der Liste tippen'
+        : catalogTab === 'recommended'
+          ? 'Keine Empfehlungen (Standort setzen oder Filter lockern)'
+          : 'Keine Treffer';
+    empty.setAttribute('aria-disabled', 'true');
+    catalogList.appendChild(empty);
+    return;
+  }
   for (const entry of items) {
     const li = document.createElement('li');
     li.role = 'option';
+    li.setAttribute('aria-selected', selectedCatalog?.id === entry.id ? 'true' : 'false');
     li.classList.toggle('selected', selectedCatalog?.id === entry.id);
-    li.innerHTML = `<span>${entry.name}</span><span class="coords">${formatCoords(entry)}</span>`;
-    li.onclick = () => {
-      selectedCatalog = entry;
-      if (entry.kind === 'dso') {
-        gotoRa.value = String(entry.ra);
-        gotoDec.value = String(entry.dec);
-      } else {
-        gotoRa.value = '';
-        gotoDec.value = '';
-      }
-      renderCatalogList();
-    };
+    const meta = entryMeta(entry, lat, lon);
+    const fav = favorites.has(entry.id);
+    const type = TYPE_LABELS[entry.type] ?? '';
+    li.innerHTML = `<div class="catalog-row"><div class="catalog-main"><span class="catalog-name">${entry.name}</span><span class="coords">${type}${entry.mag != null ? ` · mag ${entry.mag}` : ''} · ${meta.text}</span></div><button type="button" class="catalog-fav" title="Favorit" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '♥' : '♡'}</button></div>`;
+    li.onclick = () => selectCatalogEntry(entry);
+    li.querySelector('.catalog-fav')?.addEventListener('click', (ev) => toggleFavorite(entry.id, ev));
     catalogList.appendChild(li);
   }
 }
 
+function setSkyPanelVisible(visible: boolean, hint: string): void {
+  skyMapEl.toggleAttribute('hidden', !visible);
+  skyCredit.toggleAttribute('hidden', !visible);
+  skyOfflineHint.hidden = visible;
+  skyOfflineHint.textContent = hint;
+  if (visible) {
+    skyCredit.textContent = skyCreditText();
+    skyFovLabel.textContent = fovLabel();
+    skyViewfinder.checked = isViewfinderVisible();
+  }
+}
+
+async function syncSkyMapPanel(): Promise<void> {
+  if (skySyncRunning) return;
+  skySyncRunning = true;
+  try {
+    setSkyPanelVisible(false, 'Himmelskarte wird geladen…');
+    const status = await ensureSkyMap(skyMapEl);
+    if (status === 'ready') {
+      setSkyPanelVisible(true, '');
+      setFovLens(getFovLens());
+      if (selectedCatalog?.kind === 'dso') {
+        centerSkyOn(selectedCatalog.ra, selectedCatalog.dec, selectedCatalog.name);
+      }
+      requestAnimationFrame(() => refreshSkyMapSize());
+      return;
+    }
+    if (status === 'offline') {
+      setSkyPanelVisible(
+        false,
+        'Offline — Himmelskarte ausgeblendet. Katalog-Suche und GoTo funktionieren weiter.',
+      );
+      return;
+    }
+    setSkyPanelVisible(
+      false,
+      'Himmelskarte nicht verfügbar (Netz oder CSP). GoTo über den Katalog bleibt nutzbar.',
+    );
+  } finally {
+    skySyncRunning = false;
+  }
+}
+
+function syncTargetFilterUi(): void {
+  filterMinAlt.value = String(targetFilters.minAlt);
+  filterMinAltOut.textContent = `${targetFilters.minAlt}°`;
+  filterMaxMag.value = String(targetFilters.maxMag);
+  filterMaxMagOut.textContent = String(targetFilters.maxMag);
+  filterOnlyVisible.checked = targetFilters.onlyVisible;
+}
+
+function applyTargetFiltersFromUi(): void {
+  targetFilters = {
+    minAlt: Number(filterMinAlt.value) || 0,
+    maxMag: Number(filterMaxMag.value) || 15,
+    onlyVisible: filterOnlyVisible.checked,
+  };
+  filterMinAltOut.textContent = `${targetFilters.minAlt}°`;
+  filterMaxMagOut.textContent = String(targetFilters.maxMag);
+  saveTargetFilters(targetFilters);
+  renderCatalogList();
+}
+
+async function runGotoSelected(): Promise<void> {
+  const { lat, lon } = readLocation();
+  persistLocation();
+  await dwarf.setLocation(lon, lat, Number(locAlt.value) || undefined);
+  if (selectedCatalog?.kind === 'solar') {
+    setAtlasStatus(`GoTo ${selectedCatalog.name}… (kalibriert ggf. automatisch)`);
+    await dwarf.gotoSolarSystem(selectedCatalog.solarIndex, lon, lat, selectedCatalog.name);
+    return;
+  }
+  const ra = Number(gotoRa.value);
+  const dec = Number(gotoDec.value);
+  if (!Number.isFinite(ra) || !Number.isFinite(dec)) {
+    throw new Error('Bitte Objekt wählen oder RA/Dec eingeben');
+  }
+  const name = selectedCatalog?.kind === 'dso' ? selectedCatalog.name : 'Manuell';
+  setAtlasStatus(`GoTo ${name}… (kalibriert ggf. automatisch)`);
+  await dwarf.gotoDSO(ra, dec, name, { lon, lat });
+}
+
 loadLocationForm();
 initLocMap();
+syncTargetFilterUi();
 renderCatalogList();
+skyFovLabel.textContent = fovLabel();
 catalogSearch.oninput = () => renderCatalogList();
-locLat.onchange = () => syncMapFromInputs();
-locLon.onchange = () => syncMapFromInputs();
+document.querySelector('.catalog-tabs')?.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-catalog-tab]');
+  if (!btn?.dataset['catalogTab']) return;
+  catalogTab = btn.dataset['catalogTab'] as CatalogTab;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-catalog-tab]')) {
+    b.classList.toggle('is-active', b.dataset['catalogTab'] === catalogTab);
+  }
+  renderCatalogList();
+});
+catalogTypeFilters.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-catalog-type]');
+  if (!btn?.dataset['catalogType']) return;
+  catalogType = btn.dataset['catalogType'] as TypeFilter;
+  for (const b of catalogTypeFilters.querySelectorAll<HTMLButtonElement>('[data-catalog-type]')) {
+    b.classList.toggle('is-active', b.dataset['catalogType'] === catalogType);
+  }
+  renderCatalogList();
+});
+document.querySelector('.atlas-sky-toolbar')?.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-fov-lens]');
+  if (!btn?.dataset['fovLens']) return;
+  const lens = btn.dataset['fovLens'] as FovLens;
+  setFovLens(lens);
+  skyFovLabel.textContent = fovLabel();
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-fov-lens]')) {
+    b.classList.toggle('is-active', b.dataset['fovLens'] === lens);
+  }
+});
+skyViewfinder.onchange = () => setViewfinderVisible(skyViewfinder.checked);
+filterMinAlt.oninput = () => applyTargetFiltersFromUi();
+filterMaxMag.oninput = () => applyTargetFiltersFromUi();
+filterOnlyVisible.onchange = () => applyTargetFiltersFromUi();
+byId('sky-goto').onclick = () => run(() => runGotoSelected());
+window.addEventListener('online', () => {
+  if (!byId('view-atlas').hasAttribute('hidden')) void syncSkyMapPanel();
+});
+window.addEventListener('offline', () => {
+  setSkyPanelVisible(
+    false,
+    'Offline — Himmelskarte ausgeblendet. Katalog-Suche und GoTo funktionieren weiter.',
+  );
+});
+locLat.onchange = () => {
+  syncMapFromInputs();
+  renderCatalogList();
+  updateSkyTargetBar(selectedCatalog);
+};
+locLon.onchange = () => {
+  syncMapFromInputs();
+  renderCatalogList();
+  updateSkyTargetBar(selectedCatalog);
+};
 
 byId('loc-from-pc').onclick = () =>
   run(async () => {
@@ -1415,24 +1711,7 @@ byId('calib-stop').onclick = () =>
     setAtlasStatus('Kalibrierung gestoppt');
   });
 
-byId('goto-start').onclick = () =>
-  run(async () => {
-    const { lat, lon } = readLocation();
-    persistLocation();
-    if (selectedCatalog?.kind === 'solar') {
-      await dwarf.gotoSolarSystem(selectedCatalog.solarIndex, lon, lat, selectedCatalog.name);
-      setAtlasStatus(`GoTo ${selectedCatalog.name}…`);
-      return;
-    }
-    const ra = Number(gotoRa.value);
-    const dec = Number(gotoDec.value);
-    if (!Number.isFinite(ra) || !Number.isFinite(dec)) {
-      throw new Error('Bitte Objekt wählen oder RA/Dec eingeben');
-    }
-    const name = selectedCatalog?.kind === 'dso' ? selectedCatalog.name : 'Manuell';
-    await dwarf.gotoDSO(ra, dec, name);
-    setAtlasStatus(`GoTo ${name}…`);
-  });
+byId('goto-start').onclick = () => run(() => runGotoSelected());
 
 byId('goto-stop').onclick = () =>
   run(async () => {

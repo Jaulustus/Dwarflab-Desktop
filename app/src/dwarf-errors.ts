@@ -15,10 +15,10 @@ const DE_ERRORS: Record<number, string> = {
   [-10507]: 'Tele-Kamera beschäftigt',
   [-10514]: 'Live-Stacking läuft bereits (Tele)',
   [-10515]: 'Belichtung zu lang (Tele)',
-  [-11500]: 'Plate Solving fehlgeschlagen',
+  [-11500]: 'Plate Solving fehlgeschlagen (zu wenig Sterne?)',
   [-11501]: 'Astro-Funktion beschäftigt — ggf. Stacking/GoTo stoppen',
   [-11503]: 'Kein Dark-Frame gefunden',
-  [-11504]: 'Kalibrierung fehlgeschlagen',
+  [-11504]: 'Kamera konnte nicht kalibriert werden',
   [-11505]: 'GoTo fehlgeschlagen (Standort/Kalibrierung prüfen)',
   [-11506]: 'Dark-Aufnahme läuft',
   [-11507]: 'Kalibrierung läuft bereits',
@@ -27,12 +27,12 @@ const DE_ERRORS: Record<number, string> = {
   [-11511]: 'Zuerst kalibrieren',
   [-11512]: 'GoTo: Motor/Plate Solving fehlgeschlagen',
   [-11513]: 'Zuerst GoTo ausführen',
-  [-11515]: 'Kalibrierung: zu viele Plate-Solving-Fehler',
+  [-11515]: 'Kamera konnte nicht kalibriert werden (zu viele Plate-Solving-Fehler)',
   [-11516]: 'EQ-Solving fehlgeschlagen',
   [-11517]: 'Himmelsuche fehlgeschlagen',
   [-11526]: 'Überbelichtungswarnung',
   [-11527]: 'Belichtung zu lang (Astro)',
-  [-11529]: 'Zu wenige Sterne',
+  [-11529]: 'Zu wenige Sterne — Kalibrierung braucht Sternenhimmel (nicht drinnen)',
   [-11531]: 'Sonne/Mond nicht gefunden',
   [-12503]: 'Weitwinkel konnte nicht geöffnet werden',
   [-14500]: 'Motor läuft bereits',
@@ -51,6 +51,36 @@ const DE_ASTRO_STATE: Record<number, string> = {
 
 export function formatDwarfError(code: number): string {
   return DE_ERRORS[code] ?? `Gerät: ${getErrorMessage(code)}`;
+}
+
+/** Einheitliche Kalibrier-Fehlermeldung für Atlas-Leiste / Protokoll. */
+export function calibrationFailedMessage(detail?: string): string {
+  const base = 'Kamera konnte nicht kalibriert werden';
+  const hint = 'Sternenhimmel nötig — drinnen scheitert die Kalibrierung';
+  if (detail?.trim()) return `${base}: ${detail.trim()} (${hint})`;
+  return `${base} (${hint})`;
+}
+
+/** SDK wirft oft `DwarfError` mit englischer Message — Code → DE. */
+export function formatThrownDeviceError(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'number') {
+      const mapped = formatDwarfError(code);
+      if (code === -11505 || code === -11511) {
+        return `${mapped} — zuerst Standort senden und kalibrieren`;
+      }
+      return mapped;
+    }
+  }
+  if (error instanceof Error) {
+    const msg = error.message;
+    if (/request timeout|timeout for command/i.test(msg)) {
+      return `Gerät antwortet nicht rechtzeitig — Befehl ggf. noch aktiv; Kalibrierung/GoTo brauchen Sternenhimmel und können Minuten dauern. (${msg})`;
+    }
+    return msg;
+  }
+  return String(error);
 }
 
 export function formatAstroState(state: number | null | undefined): string {

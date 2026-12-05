@@ -13,7 +13,13 @@ import {
   diagAllows,
   loadDiagLivePrefs,
 } from './diag-live';
-import { assertReplyOk, formatAstroState, formatDwarfError } from './dwarf-errors';
+import {
+  assertReplyOk,
+  calibrationFailedMessage,
+  formatAstroState,
+  formatDwarfError,
+  formatThrownDeviceError,
+} from './dwarf-errors';
 import { te, tef } from './i18n';
 
 export type DeviceCommandLog = (line: string) => void;
@@ -28,6 +34,8 @@ export interface DwarfStatus {
   temperature: number | null;
   stackingProgress: { stacked: number; total: number } | null;
   calibrationLabel: string | null;
+  /** true nach NOTIFY_CALIBRATION_RESULT */
+  calibrated: boolean;
   gotoLabel: string | null;
   stackingLabel: string | null;
   /** Letzte Geräte-Rückmeldung (Fehler oder Erfolgshinweis). */
@@ -43,11 +51,19 @@ export class DwarfService {
     temperature: null,
     stackingProgress: null,
     calibrationLabel: null,
+    calibrated: false,
     gotoLabel: null,
     stackingLabel: null,
     deviceAlert: null,
   };
   private host = '';
+  /** Warte auf NOTIFY_CALIBRATION_RESULT bzw. Fehler (Auto-Kalibrierung vor GoTo). */
+  private calibWait: {
+    resolve: () => void;
+    reject: (error: Error) => void;
+  } | null = null;
+  /** Parallel-GoTo darf Kalibrierung nicht zweimal starten. */
+  private ensureCalibInFlight: Promise<void> | null = null;
   /** Host, den wir halten wollen — Auto-Reconnect nutzt das bis manuelles Trennen. */
   private desiredHost = '';
   /** true = Trennen/Neustart durch uns — kein Auto-Reconnect. */
@@ -177,6 +193,7 @@ export class DwarfService {
       temperature: null,
       stackingProgress: null,
       calibrationLabel: null,
+      calibrated: false,
       gotoLabel: null,
       stackingLabel: null,
       deviceAlert: null,
@@ -303,13 +320,18 @@ export class DwarfService {
         calibrationLabel: `Kalibrierung: ${formatAstroState(d.state)}${plate}`,
       });
       this.alertFromNotifyCode(d.code, 'Kalibrierung');
-      if (d.state === 3) {
-        this.update({
-          deviceAlert: {
-            text: 'Kalibrierung beendet — Ergebnis prüfen (bei Fehler erneut versuchen)',
-            level: 'info',
-          },
-        });
+      if (d.code != null && d.code < 0) {
+        this.rejectCalibrationWait(
+          calibrationFailedMessage(`${formatDwarfError(d.code)} (${d.code})`),
+        );
+      }
+      if (d.state === 3 && !this.status.calibrated) {
+        // Beendet ohne RESULT → oft Fehlschlag (drinnen / zu wenig Sterne)
+        window.setTimeout(() => {
+          if (!this.status.calibrated) {
+            this.rejectCalibrationWait(calibrationFailedMessage('kein gültiges Ergebnis vom Gerät'));
+          }
+        }, 1500);
       }
     });
     client.on(Command.NOTIFY_STATE_ASTRO_GOTO, (_packet, decoded) => {
@@ -331,13 +353,36 @@ export class DwarfService {
       const azi = d.azi != null ? `Az ${d.azi.toFixed(2)}°` : '';
       const alt = d.alt != null ? `Alt ${d.alt.toFixed(2)}°` : '';
       this.update({
+        calibrated: true,
         deviceAlert: {
           text: `Kalibrierung OK · ${[azi, alt].filter(Boolean).join(' · ')}`,
           level: 'ok',
         },
         calibrationLabel: 'Kalibrierung: erfolgreich',
       });
+      this.resolveCalibrationWait();
     });
+  }
+
+  private resolveCalibrationWait(): void {
+    const w = this.calibWait;
+    this.calibWait = null;
+    w?.resolve();
+  }
+
+  private rejectCalibrationWait(message: string): void {
+    const text = /konnte nicht kalibriert/i.test(message)
+      ? message
+      : calibrationFailedMessage(message);
+    const w = this.calibWait;
+    this.calibWait = null;
+    const alreadyFailed = this.status.calibrationLabel === 'Kalibrierung: fehlgeschlagen';
+    // Nur einmal melden — sonst spammt jeder späte Notify / zweiter Reject die Leiste.
+    if (!alreadyFailed) {
+      this.reportError(text);
+      this.update({ calibrationLabel: 'Kalibrierung: fehlgeschlagen' });
+    }
+    w?.reject(new Error(text));
   }
 
   private teardownClient(opts: { keepDesired: boolean }): void {
@@ -429,6 +474,7 @@ export class DwarfService {
       temperature: null,
       stackingProgress: null,
       calibrationLabel: null,
+      calibrated: false,
       gotoLabel: null,
       stackingLabel: null,
       deviceAlert: {
@@ -914,26 +960,118 @@ export class DwarfService {
   }
 
   async startCalibration(lon: number, lat: number): Promise<void> {
-    const reply = await this.require().sendCommand(Command.ASTRO_START_CALIBRATION, { lon, lat });
-    assertReplyOk(reply, 'Kalibrierung starten');
+    // SDK: sendCommandNoWait — Kalibrierung ist langlaufend; sync Wait → 10s-Timeout.
+    await this.deviceCommand(Command.ASTRO_START_CALIBRATION, { lon, lat }, { noWait: true });
     this.update({
       calibrationLabel: 'Kalibrierung: läuft',
-      deviceAlert: { text: 'Kalibrierung gestartet — warte auf Gerät…', level: 'info' },
+      deviceAlert: {
+        text: 'Kalibrierung läuft (rotes Licht am Gerät ist in Astro normal) — warte auf Ergebnis…',
+        level: 'info',
+      },
     });
   }
 
   async stopCalibration(): Promise<void> {
-    const reply = await this.require().astro.stopCalibration();
-    assertReplyOk(reply, 'Kalibrierung stoppen');
+    this.rejectCalibrationWait('Kalibrierung abgebrochen');
+    await this.deviceCommand(Command.ASTRO_STOP_CALIBRATION, {}, { noWait: true }).catch(() => {});
   }
 
-  async gotoDSO(ra: number, dec: number, targetName?: string): Promise<void> {
-    const reply = await this.require().sendCommand(Command.ASTRO_START_GOTO_DSO, {
-      ra,
-      dec,
-      targetName,
+  /**
+   * Wie die offizielle App: fehlt die Kalibrierung, vor GoTo automatisch starten
+   * und auf NOTIFY_CALIBRATION_RESULT warten (nicht auf CMD-Antwort).
+   */
+  async ensureCalibrated(lon: number, lat: number, timeoutMs = 180_000): Promise<void> {
+    if (this.status.calibrated) return;
+    if (this.ensureCalibInFlight) {
+      await this.ensureCalibInFlight;
+      if (!this.status.calibrated) {
+        this.failGoto(new Error(calibrationFailedMessage('GoTo abgebrochen')));
+      }
+      return;
+    }
+    this.ensureCalibInFlight = this.runEnsureCalibrated(lon, lat, timeoutMs).finally(() => {
+      this.ensureCalibInFlight = null;
     });
-    assertReplyOk(reply, 'GoTo');
+    await this.ensureCalibInFlight;
+  }
+
+  private async runEnsureCalibrated(lon: number, lat: number, timeoutMs: number): Promise<void> {
+    if (this.status.calibrated) return;
+    this.update({
+      deviceAlert: {
+        text: 'Auto-Kalibrierung… braucht Sternenhimmel (drinnen scheitert sie — Gerät blinkt dann oft rot).',
+        level: 'info',
+      },
+      calibrationLabel: 'Kalibrierung: läuft (auto vor GoTo)',
+    });
+    try {
+      await this.startCalibration(lon, lat);
+    } catch (error) {
+      this.failGoto(error);
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (this.status.calibrated) {
+          resolve();
+          return;
+        }
+        const timer = window.setTimeout(() => {
+          void this.deviceCommand(Command.ASTRO_STOP_CALIBRATION, {}, { noWait: true }).catch(
+            () => {},
+          );
+          this.rejectCalibrationWait(
+            calibrationFailedMessage('Zeitüberschreitung — Fokus/Himmel prüfen'),
+          );
+        }, timeoutMs);
+        this.calibWait = {
+          resolve: () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          reject: (error) => {
+            window.clearTimeout(timer);
+            reject(error);
+          },
+        };
+      });
+    } catch (error) {
+      this.failGoto(error);
+    }
+  }
+
+  /** Fehler dauerhaft in Atlas-Status legen (sonst überschreibt alter deviceAlert die Leiste). */
+  reportError(text: string): void {
+    this.update({ deviceAlert: { text, level: 'error' } });
+  }
+
+  private failGoto(error: unknown): never {
+    const text = formatThrownDeviceError(error);
+    this.reportError(text);
+    throw new Error(text);
+  }
+
+  async gotoDSO(
+    ra: number,
+    dec: number,
+    targetName?: string,
+    opts?: { lon: number; lat: number },
+  ): Promise<void> {
+    if (opts) await this.ensureCalibrated(opts.lon, opts.lat);
+    else if (!this.status.calibrated) {
+      this.failGoto(
+        new Error('GoTo: Standort/Koordinaten fehlen für Auto-Kalibrierung'),
+      );
+    }
+    try {
+      // SDK: GoTo ebenfalls noWait — Ergebnis kommt per NOTIFY_STATE_ASTRO_GOTO.
+      await this.deviceCommand(
+        Command.ASTRO_START_GOTO_DSO,
+        { ra, dec, targetName },
+        { noWait: true },
+      );
+    } catch (error) {
+      this.failGoto(error);
+    }
     this.update({
       gotoLabel: `GoTo: läuft${targetName ? ` · ${targetName}` : ''}`,
       deviceAlert: { text: `GoTo gestartet${targetName ? `: ${targetName}` : ''}`, level: 'info' },
@@ -941,13 +1079,16 @@ export class DwarfService {
   }
 
   async gotoSolarSystem(index: number, lon: number, lat: number, targetName?: string): Promise<void> {
-    const reply = await this.require().sendCommand(Command.ASTRO_START_GOTO_SOLAR_SYSTEM, {
-      index,
-      lon,
-      lat,
-      targetName,
-    });
-    assertReplyOk(reply, 'GoTo Sonnensystem');
+    await this.ensureCalibrated(lon, lat);
+    try {
+      await this.deviceCommand(
+        Command.ASTRO_START_GOTO_SOLAR_SYSTEM,
+        { index, lon, lat, targetName },
+        { noWait: true },
+      );
+    } catch (error) {
+      this.failGoto(error);
+    }
     this.update({
       gotoLabel: `GoTo: läuft${targetName ? ` · ${targetName}` : ''}`,
       deviceAlert: { text: `GoTo gestartet${targetName ? `: ${targetName}` : ''}`, level: 'info' },
@@ -957,6 +1098,16 @@ export class DwarfService {
   async stopGoto(): Promise<void> {
     const reply = await this.require().astro.stopGoto();
     assertReplyOk(reply, 'GoTo stoppen');
+  }
+
+  /**
+   * Nach Kalibrierung/GoTo: Firmware gibt die Kamera wieder für Live frei.
+   * Ohne GO_LIVE bleibt die RTSP-Vorschau oft schwarz („Kameras aus“).
+   */
+  async goLive(): Promise<void> {
+    const ignore = () => {};
+    await this.deviceCommand(Command.ASTRO_GO_LIVE).catch(ignore);
+    await this.deviceCommand(Command.ASTRO_WIDE_GO_LIVE).catch(ignore);
   }
 
   /** Tele Live-Stacking. irIndex = aktueller Filter 0/1/2; forceStart bewusst aus. */
@@ -990,11 +1141,13 @@ export class DwarfService {
 
   private alertFromNotifyCode(code: number | undefined, action: string): void {
     if (code == null || code >= 0) return;
+    const mapped = formatDwarfError(code);
+    const text =
+      action === 'Kalibrierung'
+        ? calibrationFailedMessage(`${mapped} (${code})`)
+        : `${action}: ${mapped} (${code})`;
     this.update({
-      deviceAlert: {
-        text: `${action}: ${formatDwarfError(code)} (${code})`,
-        level: 'error',
-      },
+      deviceAlert: { text, level: 'error' },
     });
   }
 

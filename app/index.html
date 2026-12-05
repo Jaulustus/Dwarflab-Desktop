@@ -135,72 +135,129 @@
         <div class="atlas-layout">
           <p id="atlas-status" class="atlas-status">Zum Atlas bitte zuerst verbinden.</p>
 
-          <section class="atlas-block" aria-labelledby="atlas-loc-title">
-            <h2 id="atlas-loc-title">Standort</h2>
-            <p class="muted">Der DWARF hat kein GPS — auf der Karte klicken, vom PC holen oder manuell eingeben, dann senden.</p>
-            <div id="loc-map" class="loc-map" role="application" aria-label="Standortkarte — Klick setzt Koordinaten"></div>
-            <div class="atlas-grid">
-              <label class="setting-row">
-                <span>Breite (Lat)</span>
-                <input id="loc-lat" type="number" step="any" placeholder="z. B. 48.14" />
-              </label>
-              <label class="setting-row">
-                <span>Länge (Lon)</span>
-                <input id="loc-lon" type="number" step="any" placeholder="z. B. 11.58" />
-              </label>
-              <label class="setting-row">
-                <span>Höhe m (optional)</span>
-                <input id="loc-alt" type="number" step="any" placeholder="z. B. 520" />
-              </label>
-            </div>
-            <div class="btn-row">
-              <button type="button" id="loc-from-pc">Vom PC holen</button>
-              <button type="button" id="loc-save">An Gerät senden</button>
-            </div>
-          </section>
+          <div class="atlas-workspace">
+            <section class="atlas-sky-pane" aria-labelledby="atlas-sky-title">
+              <div class="atlas-sky-toolbar">
+                <h2 id="atlas-sky-title">Himmelskarte</h2>
+                <label class="atlas-check">
+                  <input id="sky-viewfinder" type="checkbox" checked />
+                  Viewfinder
+                </label>
+                <div class="catalog-filters" role="group" aria-label="Objektiv">
+                  <button type="button" class="chip is-active" data-fov-lens="tele">Tele</button>
+                  <button type="button" class="chip" data-fov-lens="wide">Weit</button>
+                </div>
+                <span id="sky-fov-label" class="sky-fov-label">2.95° × 1.66°</span>
+              </div>
+              <p id="sky-offline-hint" class="atlas-sky-hint">Prüfe Netzverbindung…</p>
+              <div id="aladin-lite-div" class="aladin-map" hidden></div>
+              <div id="sky-target-bar" class="sky-target-bar" hidden>
+                <strong id="sky-target-name">—</strong>
+                <span id="sky-target-meta" class="muted"></span>
+                <button type="button" id="sky-goto" class="chip">GoTo</button>
+              </div>
+              <p id="sky-credit" class="sky-credit" hidden></p>
+            </section>
 
-          <section class="atlas-block" aria-labelledby="atlas-cal-title">
-            <h2 id="atlas-cal-title">Kalibrierung</h2>
-            <p class="muted">Nutzt den gespeicherten Standort.</p>
-            <div class="btn-row">
-              <button type="button" id="calib-start">Kalibrierung starten</button>
-              <button type="button" id="calib-stop">Stopp</button>
-            </div>
-          </section>
-
-          <section class="atlas-block" aria-labelledby="atlas-cat-title">
-            <h2 id="atlas-cat-title">Objektkatalog</h2>
-            <label class="setting-row">
-              <span>Suche</span>
-              <input id="catalog-search" type="search" placeholder="Name oder M-Nummer…" autocomplete="off" />
-            </label>
-            <div class="catalog-list-wrap">
-              <ul id="catalog-list" class="catalog-list" role="listbox" aria-label="Objekte"></ul>
-            </div>
-            <div class="atlas-grid">
+            <aside class="atlas-side" aria-label="Objektkatalog">
+              <div class="catalog-tabs" role="tablist">
+                <button type="button" class="chip is-active" data-catalog-tab="recommended">Empfohlen</button>
+                <button type="button" class="chip" data-catalog-tab="favorites">Favoriten</button>
+                <button type="button" class="chip" data-catalog-tab="all">Katalog</button>
+              </div>
               <label class="setting-row">
-                <span>RA (°)</span>
-                <input id="goto-ra" type="number" step="any" />
+                <span>Suche</span>
+                <input id="catalog-search" type="search" placeholder="Name oder M-Nummer…" autocomplete="off" />
               </label>
-              <label class="setting-row">
-                <span>Dec (°)</span>
-                <input id="goto-dec" type="number" step="any" />
-              </label>
-            </div>
-            <div class="btn-row">
-              <button type="button" id="goto-start">GoTo</button>
-              <button type="button" id="goto-stop">GoTo stoppen</button>
-            </div>
-          </section>
+              <div id="catalog-type-filters" class="catalog-filters" role="group" aria-label="Typfilter">
+                <button type="button" class="chip is-active" data-catalog-type="all">Alle</button>
+                <button type="button" class="chip" data-catalog-type="nebula">Nebel</button>
+                <button type="button" class="chip" data-catalog-type="galaxy">Galaxie</button>
+                <button type="button" class="chip" data-catalog-type="cluster">Sternhaufen</button>
+                <button type="button" class="chip" data-catalog-type="planet">Planet</button>
+              </div>
+              <details class="atlas-filters-panel">
+                <summary>Zielfilter</summary>
+                <label class="setting-row">
+                  <span>Min. Höhe (°)</span>
+                  <input id="filter-min-alt" type="range" min="0" max="60" step="5" value="0" />
+                  <output id="filter-min-alt-out">0°</output>
+                </label>
+                <label class="setting-row">
+                  <span>Max. Magnitude</span>
+                  <input id="filter-max-mag" type="range" min="1" max="15" step="0.5" value="15" />
+                  <output id="filter-max-mag-out">15</output>
+                </label>
+                <label class="atlas-check">
+                  <input id="filter-only-visible" type="checkbox" />
+                  Nur derzeit sichtbar
+                </label>
+              </details>
+              <div class="catalog-list-wrap catalog-list-wrap--tall">
+                <ul id="catalog-list" class="catalog-list" role="listbox" aria-label="Objekte"></ul>
+              </div>
+              <div class="atlas-grid">
+                <label class="setting-row">
+                  <span>RA (°)</span>
+                  <input id="goto-ra" type="number" step="any" />
+                </label>
+                <label class="setting-row">
+                  <span>Dec (°)</span>
+                  <input id="goto-dec" type="number" step="any" />
+                </label>
+              </div>
+              <div class="btn-row">
+                <button type="button" id="goto-start">GoTo</button>
+                <button type="button" id="goto-stop">Stopp</button>
+              </div>
+            </aside>
+          </div>
 
-          <section class="atlas-block" aria-labelledby="atlas-stack-title">
-            <h2 id="atlas-stack-title">Live-Stacking</h2>
-            <p class="muted">Tele · Filter + Anzahl aus Live · ohne Force-Start</p>
-            <div class="btn-row">
-              <button type="button" id="stack-start">Stacking starten</button>
-              <button type="button" id="stack-stop">Stacking stoppen</button>
+          <details class="atlas-setup" open>
+            <summary>Standort · Kalibrierung · Stacking</summary>
+            <div class="atlas-setup-grid">
+              <section class="atlas-block" aria-labelledby="atlas-loc-title">
+                <h2 id="atlas-loc-title">Standort</h2>
+                <p class="muted">DWARF ohne GPS — Karte, PC oder manuell, dann senden. Vor GoTo kalibrieren.</p>
+                <div id="loc-map" class="loc-map" role="application" aria-label="Standortkarte — Klick setzt Koordinaten"></div>
+                <div class="atlas-grid">
+                  <label class="setting-row">
+                    <span>Breite (Lat)</span>
+                    <input id="loc-lat" type="number" step="any" placeholder="z. B. 48.14" />
+                  </label>
+                  <label class="setting-row">
+                    <span>Länge (Lon)</span>
+                    <input id="loc-lon" type="number" step="any" placeholder="z. B. 11.58" />
+                  </label>
+                  <label class="setting-row">
+                    <span>Höhe m (optional)</span>
+                    <input id="loc-alt" type="number" step="any" placeholder="z. B. 520" />
+                  </label>
+                </div>
+                <div class="btn-row">
+                  <button type="button" id="loc-from-pc">Vom PC holen</button>
+                  <button type="button" id="loc-save">An Gerät senden</button>
+                </div>
+              </section>
+
+              <section class="atlas-block" aria-labelledby="atlas-cal-title">
+                <h2 id="atlas-cal-title">Kalibrierung</h2>
+                <p class="muted">Wird bei GoTo automatisch gestartet, falls nötig. Nur unter freiem Sternenhimmel — <strong>drinnen immer Fehlschlag</strong> (rotes Blinken).</p>
+                <div class="btn-row">
+                  <button type="button" id="calib-start">Kalibrierung starten</button>
+                  <button type="button" id="calib-stop">Stopp</button>
+                </div>
+                <section class="atlas-block atlas-block--nested" aria-labelledby="atlas-stack-title">
+                  <h2 id="atlas-stack-title">Live-Stacking</h2>
+                  <p class="muted">Tele · Filter + Anzahl aus Live · ohne Force-Start</p>
+                  <div class="btn-row">
+                    <button type="button" id="stack-start">Stacking starten</button>
+                    <button type="button" id="stack-stop">Stacking stoppen</button>
+                  </div>
+                </section>
+              </section>
             </div>
-          </section>
+          </details>
         </div>
       </section>
 
@@ -279,7 +336,7 @@
             <li>Pfeiltasten bewegen das Gerät; die Mitte stoppt sofort.</li>
             <li>Kameraeinstellungen (Tele/Weit, Belichtung, Fokus) liegen im Tab <strong>Live</strong> in der Seitenleiste.</li>
             <li><strong>Transfer</strong> (nach Verbinden): links lokal, rechts DWARF — Datei markieren und mit ← holen.</li>
-            <li><strong>Atlas</strong>: Standort auf der Karte anklicken, vom PC holen oder manuell → an Gerät senden → kalibrieren → GoTo.</li>
+            <li><strong>Atlas</strong>: Standort senden → Objekt → GoTo (kalibriert automatisch, wenn nötig, wie die App). Himmelskarte online optional.</li>
             <li>Manueller Fokus in Live: − / + tippen oder halten.</li>
             <li>Unter <strong>Einstellungen</strong>: Darstellung, Sprache und Protokoll.</li>
           </ul>

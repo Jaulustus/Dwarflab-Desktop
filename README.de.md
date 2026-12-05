@@ -59,7 +59,8 @@
 | Live Tele / Weitwinkel (RTSP → Rust-Proxy) | ✅ Software-H.265 (WASM) in der App |
 | Stack-Vorschau | ✅ |
 | Kamera: Belichtung, Gain, Filter (V3-Params) | ✅ |
-| Atlas: Standort (Karte/PC-GPS), Kalibrierung, GoTo, Live-Stacking | ✅ |
+| Atlas: Standort, Offline-Katalog, optional Aladin-Himmelskarte + FOV | ✅ |
+| Kalibrierung / GoTo (Auto-Kalibrierung vor GoTo) | ✅ braucht Sternenhimmel |
 | Transfer (HTTP `/DWARF3/`, FileZilla-ähnlich) | ✅ |
 | Einstellungen: Darstellung, Sprache (EN/DE), Protokoll | ✅ |
 
@@ -68,6 +69,8 @@
 - Installer: **MSI** (Windows), **DMG** (macOS)
 
 **Live-Hinweise:** Hardware-HEVC in WebView2 ist oft schwarz/verrauscht — die App nutzt standardmäßig den Software-Decoder. Tele-RTSP (`ch0`) bleibt nach bloßem `OPEN_CAMERA` oft stumm; die App setzt zuerst eine Tele-Belichtung (Prime), dann nach Proxy-Connect den Zielwert, damit die Firmware den Stream publiziert.
+
+**Atlas-Hinweise:** Offline-Messier-Katalog (`catalog.json`) mit Suche, Typfilter, Favoriten, Sichtbarkeit. Optional online Aladin Lite (CDS, LGPL) mit Tele-/Weit-FOV — ohne Netz ausgeblendet; GoTo bleibt nutzbar. GoTo startet bei Bedarf automatisch die Kalibrierung; die braucht **Sterne draußen** (drinnen klare Fehlermeldung). Nach Kalibrierung (ok/fail) zurück zum Live-Tab und Vorschau wiederherstellen.
 
 ---
 
@@ -126,7 +129,7 @@ Windows: **MSI** (WiX). macOS-DMG: auf einem Mac bauen.
 [1] Basissteuerung + Status           ████████░░  weitgehend
 [2] Live Tele / Wide / Stacker        █████████░  Soft-HEVC + Tele-RTSP-Prime
 [3] Kameraparameter                   ████████░░  weitgehend
-[4] Astro (Standort, GoTo, Stack)     ███████░░░  weitgehend
+[4] Astro (Atlas, Kalib, GoTo, Stack) ████████░░  Aladin-FOV + Auto-Kalib
 [5] Transfer / Album                  ███████░░░  weitgehend
 [6] Discovery + Bluetooth-WLAN        ░░░░░░░░░░
 [7] MSI + DMG + Lizenztexte           ░░░░░░░░░░
