@@ -10,9 +10,9 @@
 - **Grundversion:** `1.0.0` — Bundle-Targets: `msi`, `app`/`dmg`, `deb`/`appimage` (`tauri.conf.json`)
 - Windows: `cd app && npm run build` → `src-tauri/target/release/bundle/msi/` (+ `dwarf-control.exe`)
 - macOS: Prompt `docs/cursor-prompt-mac-release.md` → DMG
-- Linux: DEB + AppImage (**ungetestet**). Ohne Linux-PC:
-  - **GitHub Actions:** `.github/workflows/linux-release.yml` (Actions → „Linux release packages“ → Run workflow → Artifact laden)
-  - **WSL:** `powershell -ExecutionPolicy Bypass -File app/scripts/build-linux-wsl.ps1`
+- Linux: DEB + AppImage (**am Gerät ungetestet**; CI-Build ok 05.12.2026). Ohne Linux-PC:
+  - **GitHub Actions:** `.github/workflows/linux-release.yml` — Run [#1](https://github.com/Jaulustus/Dwarflab-Desktop/actions/runs/47509055398) erfolgreich; Artifact `dwarf-desktop-linux-v1.0.0` (~85 MB ZIP mit `.deb` + `.AppImage`) herunterladen
+  - **WSL:** `app/scripts/build-linux-wsl.ps1` (braucht sudo ohne Passwort-Prompt)
   - Prompt falls echte Linux-VM: `docs/cursor-prompt-linux-release.md`
 - GitHub-Release-Tag: `v1.0.0` (Baseline-Installer aller Plattformen)
 - **Versionsbump** nach jedem Git-Update: Patch +1, nur 0–9 → dann Minor++ (`1.0.9` → `1.1.0`; `1.9.9` → `2.0.0`). Skript: `npm run bump:version`
