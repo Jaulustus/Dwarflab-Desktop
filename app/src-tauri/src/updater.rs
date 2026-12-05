@@ -2,9 +2,11 @@
 
 use serde::Serialize;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REPO_URL: &str = "https://github.com/Jaulustus/Dwarflab-Desktop.git";
@@ -186,17 +188,102 @@ fn run_capture(cmd: &str, args: &[&str], cwd: Option<&Path>) -> Result<(i32, Str
 }
 
 fn run_ok(cmd: &str, args: &[&str], cwd: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
-    log.push(format!("$ {cmd} {}", args.join(" ")));
-    let (code, text) = run_capture(cmd, args, cwd)?;
-    for line in text.lines() {
-        if !line.trim().is_empty() {
-            log.push(line.to_string());
-        }
-    }
+    run_ok_progress(cmd, args, cwd, log, &mut |_| {})
+}
+
+/// Wie `run_ok`, streamt stdout/stderr zeilenweise an `on_line` (Live-UI).
+fn run_ok_progress(
+    cmd: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    log: &mut Vec<String>,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<(), String> {
+    let code = run_streaming(cmd, args, cwd, log, on_line)?;
     if code != 0 {
         return Err(format!("{cmd} beendet mit Code {code}"));
     }
     Ok(())
+}
+
+fn run_streaming(
+    cmd: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    log: &mut Vec<String>,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<i32, String> {
+    #[cfg(windows)]
+    let spawn = windows_spawn_name(cmd);
+    #[cfg(not(windows))]
+    let spawn = cmd.to_string();
+
+    let headline = format!("$ {cmd} {}", args.join(" "));
+    log.push(headline.clone());
+    on_line(&headline);
+
+    let mut c = Command::new(&spawn);
+    c.args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::null());
+    if let Some(dir) = cwd {
+        c.current_dir(dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = c
+        .spawn()
+        .map_err(|e| format!("Befehl fehlgeschlagen ({cmd}): {e}"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (tx, rx) = mpsc::channel::<String>();
+
+    if let Some(out) = stdout {
+        let txo = tx.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(out);
+            for line in reader.lines().flatten() {
+                let t = line.trim_end().to_string();
+                if !t.is_empty() {
+                    let _ = txo.send(t);
+                }
+            }
+        });
+    }
+    if let Some(err) = stderr {
+        let txe = tx.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(err);
+            for line in reader.lines().flatten() {
+                let t = line.trim_end().to_string();
+                if !t.is_empty() {
+                    let _ = txe.send(t);
+                }
+            }
+        });
+    }
+    drop(tx);
+
+    while let Ok(line) = rx.recv() {
+        log.push(line.clone());
+        on_line(&line);
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| format!("Warten auf {cmd}: {e}"))?;
+    Ok(status.code().unwrap_or(-1))
+}
+
+fn progress_phase(on_line: &mut dyn FnMut(&str), log: &mut Vec<String>, msg: &str) {
+    log.push(msg.to_string());
+    on_line(msg);
 }
 
 fn git_short(repo: &Path, rev: &str) -> Option<String> {
@@ -437,7 +524,7 @@ pub fn check() -> Result<UpdateCheckResult, String> {
     })
 }
 
-pub fn apply() -> Result<UpdateApplyResult, String> {
+pub fn apply(mut on_progress: impl FnMut(&str)) -> Result<UpdateApplyResult, String> {
     let tools = check_tools();
     let mut log = Vec::new();
     if !tools.ok {
@@ -446,19 +533,36 @@ pub fn apply() -> Result<UpdateApplyResult, String> {
             tools.missing.join(", ")
         ));
     }
+    progress_phase(&mut on_progress, &mut log, "① Repo prüfen / klonen …");
     let repo = ensure_repo(&mut log)?;
-    run_ok("git", &["fetch", "origin", REPO_BRANCH], Some(&repo), &mut log)?;
-    let ahead = commits_ahead(&repo)?;
-    if ahead == 0 {
-        log.push("Nichts zu aktualisieren.".into());
-        return Err("Bereits aktuell — keine neuen Commits.".into());
+    for line in log.iter().cloned().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
+        on_progress(&line);
     }
 
-    run_ok(
+    progress_phase(&mut on_progress, &mut log, "② Git fetch …");
+    run_ok_progress(
+        "git",
+        &["fetch", "origin", REPO_BRANCH],
+        Some(&repo),
+        &mut log,
+        &mut on_progress,
+    )?;
+    let ahead = commits_ahead(&repo)?;
+    if ahead == 0 {
+        progress_phase(&mut on_progress, &mut log, "Nichts zu aktualisieren.");
+        return Err("Bereits aktuell — keine neuen Commits.".into());
+    }
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        &format!("③ Git pull ({ahead} Commit(s)) …"),
+    );
+    run_ok_progress(
         "git",
         &["pull", "--ff-only", "origin", REPO_BRANCH],
         Some(&repo),
         &mut log,
+        &mut on_progress,
     )?;
 
     let app_dir = repo.join("app");
@@ -466,29 +570,68 @@ pub fn apply() -> Result<UpdateApplyResult, String> {
         return Err("Im Repo fehlt der Ordner app/.".into());
     }
 
-    // Version bump
-    run_ok(
+    progress_phase(&mut on_progress, &mut log, "④ Version erhöhen …");
+    run_ok_progress(
         "node",
         &["scripts/bump-version.mjs"],
         Some(&app_dir),
         &mut log,
+        &mut on_progress,
     )?;
 
-    // Dependencies + Build
-    let (npm_code, _) = run_capture("npm", &["ci"], Some(&app_dir))?;
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        "⑤ npm ci (Abhängigkeiten) …",
+    );
+    let npm_code = run_streaming("npm", &["ci"], Some(&app_dir), &mut log, &mut on_progress)?;
     if npm_code != 0 {
-        log.push("npm ci fehlgeschlagen — versuche npm install …".into());
-        run_ok("npm", &["install"], Some(&app_dir), &mut log)?;
+        progress_phase(
+            &mut on_progress,
+            &mut log,
+            "npm ci fehlgeschlagen — versuche npm install …",
+        );
+        run_ok_progress(
+            "npm",
+            &["install"],
+            Some(&app_dir),
+            &mut log,
+            &mut on_progress,
+        )?;
     } else {
-        log.push("npm ci ok".into());
+        progress_phase(&mut on_progress, &mut log, "npm ci ok");
     }
 
-    run_ok("npm", &["run", "build"], Some(&app_dir), &mut log)?;
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        "⑥ npm run build — kann mehrere Minuten dauern …",
+    );
+    run_ok_progress(
+        "npm",
+        &["run", "build"],
+        Some(&app_dir),
+        &mut log,
+        &mut on_progress,
+    )?;
 
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        "⑦ Build nach current/ kopieren …",
+    );
+    let before_len = log.len();
     let exe = install_build_to_current(&app_dir, &mut log)?;
+    for line in &log[before_len..] {
+        on_progress(line);
+    }
     let version = read_pkg_version(&app_dir);
     write_last_check(now_unix());
-    log.push(format!("Fertig. Version {version}"));
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        &format!("Fertig. Version {version}"),
+    );
 
     Ok(UpdateApplyResult {
         version,

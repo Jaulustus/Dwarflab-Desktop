@@ -57,6 +57,7 @@ const STRINGS = {
     'settings.updates.checking': 'Prüfe GitHub…',
     'settings.updates.autoCheck': 'Auto-Check…',
     'settings.updates.applying': 'Update läuft (Pull + Build)…',
+    'settings.updates.working': 'Update läuft… {elapsed}',
     'settings.updates.rollbacking': 'Stelle vorherige Version wieder her…',
     'settings.diag': 'Diagnose Live',
     'settings.diag.hint':
@@ -177,6 +178,7 @@ const STRINGS = {
     'settings.updates.checking': 'Checking GitHub…',
     'settings.updates.autoCheck': 'Auto-check…',
     'settings.updates.applying': 'Updating (pull + build)…',
+    'settings.updates.working': 'Updating… {elapsed}',
     'settings.updates.rollbacking': 'Restoring previous version…',
     'settings.diag': 'Live diagnostics',
     'settings.diag.hint':

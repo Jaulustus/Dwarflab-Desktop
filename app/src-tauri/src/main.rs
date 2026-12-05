@@ -142,10 +142,15 @@ async fn update_check() -> Result<updater::UpdateCheckResult, String> {
 }
 
 #[tauri::command]
-async fn update_apply() -> Result<updater::UpdateApplyResult, String> {
-    tauri::async_runtime::spawn_blocking(updater::apply)
-        .await
-        .map_err(|e| format!("Interner Fehler: {e}"))?
+async fn update_apply(app: tauri::AppHandle) -> Result<updater::UpdateApplyResult, String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::apply(|line| {
+            let _ = app.emit("update-progress", line.to_string());
+        })
+    })
+    .await
+    .map_err(|e| format!("Interner Fehler: {e}"))?
 }
 
 #[tauri::command]

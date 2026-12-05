@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -837,6 +838,58 @@ const UPDATE_AUTO_KEY = 'dwarf-update-auto-check';
 const UPDATE_AUTO_MS = 5 * 60 * 1000;
 let updateBusy = false;
 let updateAutoTimer: number | null = null;
+let updateBusyTimer: number | null = null;
+let updateBusyStarted = 0;
+let updateProgressUnlisten: UnlistenFn | null = null;
+
+function formatUpdateElapsed(ms: number): string {
+  const sec = Math.floor(ms / 1000);
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}:${String(s).padStart(2, '0')} Min` : `${s}s`;
+}
+
+function setUpdateBusyUi(on: boolean, label?: string): void {
+  updateBusy = on;
+  updateLog.classList.toggle('is-busy', on);
+  updateCheckBtn.disabled = on;
+  updateApplyBtn.disabled = on || updateApplyBtn.disabled;
+  updateRollbackBtn.disabled = on || updateRollbackBtn.disabled;
+  if (updateBusyTimer != null) {
+    window.clearInterval(updateBusyTimer);
+    updateBusyTimer = null;
+  }
+  if (!on) {
+    updateDot.classList.remove('is-busy');
+    return;
+  }
+  updateBusyStarted = Date.now();
+  updateDot.className = 'update-dot is-busy';
+  const tick = () => {
+    const elapsed = formatUpdateElapsed(Date.now() - updateBusyStarted);
+    updateStatusLabel.textContent = label?.trim()
+      ? `${label} · ${elapsed}`
+      : tef('settings.updates.working', { elapsed });
+  };
+  tick();
+  updateBusyTimer = window.setInterval(tick, 1000);
+}
+
+async function bindUpdateProgress(): Promise<void> {
+  if (!isTauri() || updateProgressUnlisten) return;
+  updateProgressUnlisten = await listen<string>('update-progress', (ev) => {
+    const line = typeof ev.payload === 'string' ? ev.payload : String(ev.payload);
+    if (!line.trim()) return;
+    appendUpdateLog([line]);
+    // Kurzstatus: Phasen (①…) oder letzte sinnvolle Zeile
+    const short =
+      line.length > 72 ? `${line.slice(0, 70)}…` : line;
+    if (updateBusy) {
+      const elapsed = formatUpdateElapsed(Date.now() - updateBusyStarted);
+      updateStatusLabel.textContent = `${short} · ${elapsed}`;
+    }
+  });
+}
 
 function loadUpdateAutoPref(): boolean {
   try {
@@ -875,20 +928,26 @@ function paintUpdateStatus(st: UpdateStatusDto, aheadOverride?: number): void {
   updateCheckLine.textContent = checked ? `Zuletzt geprüft: ${checked}` : '';
   if (!st.tools.ok) {
     updateToolsLine.textContent = `Fehlt: ${st.tools.missing.join(', ')}`;
-    updateDot.className = 'update-dot is-err';
+    if (!updateBusy) updateDot.className = 'update-dot is-err';
   } else {
     updateToolsLine.textContent = 'Werkzeuge: git, node, npm, rust ok';
+  }
+  if (updateBusy) {
+    updateApplyBtn.disabled = true;
+    updateRollbackBtn.disabled = true;
+    updateCheckBtn.disabled = true;
+    return;
   }
   if (ahead > 0) {
     updateStatusLabel.textContent = tef('settings.updates.available', { n: ahead });
     updateDot.className = 'update-dot is-pending';
-    updateApplyBtn.disabled = !st.tools.ok || updateBusy;
+    updateApplyBtn.disabled = !st.tools.ok;
   } else {
     updateStatusLabel.textContent = t('settings.updates.current');
     if (st.tools.ok) updateDot.className = 'update-dot is-ok';
     updateApplyBtn.disabled = true;
   }
-  updateRollbackBtn.disabled = !st.hasPrevious || updateBusy;
+  updateRollbackBtn.disabled = !st.hasPrevious;
 }
 
 async function refreshUpdateStatus(): Promise<UpdateStatusDto | null> {
@@ -914,22 +973,22 @@ async function refreshUpdateStatus(): Promise<UpdateStatusDto | null> {
 
 async function runUpdateCheck(opts: { silent: boolean }): Promise<void> {
   if (!isTauri() || updateBusy) return;
-  updateBusy = true;
-  updateCheckBtn.disabled = true;
+  setUpdateBusyUi(true, t('settings.updates.checking'));
   if (!opts.silent) appendUpdateLog([t('settings.updates.checking')]);
   else appendUpdateLog([t('settings.updates.autoCheck')]);
   try {
     const res = await invoke<UpdateCheckDto>('update_check');
     if (!opts.silent || res.ahead > 0) appendUpdateLog(res.log);
     else appendUpdateLog([`Auto-Check: aktuell (${res.headShort})`]);
+    setUpdateBusyUi(false);
     const st = await refreshUpdateStatus();
     if (st) paintUpdateStatus(st, res.ahead);
   } catch (e) {
     appendUpdateLog([e instanceof Error ? e.message : String(e)]);
+    setUpdateBusyUi(false);
     if (!opts.silent) throw e;
   } finally {
-    updateBusy = false;
-    updateCheckBtn.disabled = false;
+    if (updateBusy) setUpdateBusyUi(false);
     await refreshUpdateStatus();
   }
 }
@@ -963,21 +1022,18 @@ updateCheckBtn.onclick = () =>
 updateApplyBtn.onclick = () =>
   run(async () => {
     if (updateBusy) return;
-    updateBusy = true;
-    updateApplyBtn.disabled = true;
-    updateCheckBtn.disabled = true;
-    appendUpdateLog([t('settings.updates.applying')]);
+    await bindUpdateProgress();
+    setUpdateBusyUi(true, t('settings.updates.applying'));
+    appendUpdateLog(['———', t('settings.updates.applying')]);
     try {
       const res = await invoke<UpdateApplyDto>('update_apply');
-      appendUpdateLog(res.log);
       appendUpdateLog([`Neue Version ${res.version} — starte current …`]);
       await invoke('update_relaunch_current');
     } catch (e) {
       appendUpdateLog([e instanceof Error ? e.message : String(e)]);
       throw e;
     } finally {
-      updateBusy = false;
-      updateCheckBtn.disabled = false;
+      setUpdateBusyUi(false);
       await refreshUpdateStatus();
     }
   });
@@ -985,8 +1041,7 @@ updateApplyBtn.onclick = () =>
 updateRollbackBtn.onclick = () =>
   run(async () => {
     if (updateBusy) return;
-    updateBusy = true;
-    updateRollbackBtn.disabled = true;
+    setUpdateBusyUi(true, t('settings.updates.rollbacking'));
     appendUpdateLog([t('settings.updates.rollbacking')]);
     try {
       const res = await invoke<UpdateApplyDto>('update_rollback');
@@ -997,11 +1052,12 @@ updateRollbackBtn.onclick = () =>
       appendUpdateLog([e instanceof Error ? e.message : String(e)]);
       throw e;
     } finally {
-      updateBusy = false;
+      setUpdateBusyUi(false);
       await refreshUpdateStatus();
     }
   });
 
+void bindUpdateProgress();
 void refreshUpdateStatus().then(() => {
   startUpdateAutoTimer();
   // Erster Auto-Check nach kurzer Pause (nicht sofort mit Start kollidieren)
