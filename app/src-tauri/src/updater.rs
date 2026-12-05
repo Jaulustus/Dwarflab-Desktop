@@ -87,39 +87,49 @@ fn ensure_dirs() -> Result<(), String> {
     Ok(())
 }
 
-/// Windows: npm/npx sind `.cmd`-Shims — `Command::new("npm")` schlägt mit
-/// "program not found" fehl, obwohl `where npm` sie findet.
+/// Kein aufblitzendes CMD-Fenster bei Auto-Check / Build (Windows).
 #[cfg(windows)]
-fn windows_spawn_name(cmd: &str) -> String {
-    match cmd {
-        "npm" | "npx" | "yarn" | "pnpm" => format!("{cmd}.cmd"),
-        other => other.to_string(),
-    }
+fn hide_console(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+/// Windows: npm/npx über `cmd /C` (`.cmd`-Shim) + CREATE_NO_WINDOW.
+#[cfg(windows)]
+fn command_hidden(cmd: &str, args: &[&str]) -> Command {
+    let mut c = match cmd {
+        "npm" | "npx" | "yarn" | "pnpm" => {
+            let mut c = Command::new("cmd");
+            c.arg("/D").arg("/C").arg(cmd);
+            c.args(args);
+            c
+        }
+        other => {
+            let mut c = Command::new(other);
+            c.args(args);
+            c
+        }
+    };
+    hide_console(&mut c);
+    c
+}
+
+#[cfg(not(windows))]
+fn command_hidden(cmd: &str, args: &[&str]) -> Command {
+    let mut c = Command::new(cmd);
+    c.args(args);
+    c
 }
 
 fn which_ok(cmd: &str) -> bool {
-    #[cfg(windows)]
-    {
-        let spawn = windows_spawn_name(cmd);
-        // Echtes Spawn prüfen (nicht nur `where`) — sonst false-positiv bei .cmd.
-        return Command::new(&spawn)
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-    }
-    #[cfg(not(windows))]
-    {
-        Command::new("which")
-            .arg(cmd)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
+    command_hidden(cmd, &["--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 pub fn check_tools() -> ToolPrereqs {
@@ -157,20 +167,12 @@ pub fn check_tools() -> ToolPrereqs {
 }
 
 fn run_capture(cmd: &str, args: &[&str], cwd: Option<&Path>) -> Result<(i32, String), String> {
-    #[cfg(windows)]
-    let spawn = windows_spawn_name(cmd);
-    #[cfg(not(windows))]
-    let spawn = cmd.to_string();
-    let mut c = Command::new(&spawn);
-    c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut c = command_hidden(cmd, args);
+    c.stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::null());
     if let Some(dir) = cwd {
         c.current_dir(dir);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
     }
     let out = c
         .output()
@@ -213,28 +215,16 @@ fn run_streaming(
     log: &mut Vec<String>,
     on_line: &mut dyn FnMut(&str),
 ) -> Result<i32, String> {
-    #[cfg(windows)]
-    let spawn = windows_spawn_name(cmd);
-    #[cfg(not(windows))]
-    let spawn = cmd.to_string();
-
     let headline = format!("$ {cmd} {}", args.join(" "));
     log.push(headline.clone());
     on_line(&headline);
 
-    let mut c = Command::new(&spawn);
-    c.args(args)
-        .stdout(Stdio::piped())
+    let mut c = command_hidden(cmd, args);
+    c.stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::null());
     if let Some(dir) = cwd {
         c.current_dir(dir);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
     }
 
     let mut child = c
@@ -682,8 +672,11 @@ pub fn launch_current_and_exit() -> Result<(), String> {
     if !exe.is_file() {
         return Err("Keine current-Exe zum Starten.".into());
     }
-    Command::new(&exe)
-        .current_dir(&cur)
+    let mut child = Command::new(&exe);
+    child.current_dir(&cur);
+    #[cfg(windows)]
+    hide_console(&mut child);
+    child
         .spawn()
         .map_err(|e| format!("Start fehlgeschlagen: {e}"))?;
     std::process::exit(0);
