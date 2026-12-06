@@ -1084,6 +1084,23 @@ async function refreshUpdateStatus(): Promise<UpdateStatusDto | null> {
   }
 }
 
+async function runUpdateApply(): Promise<void> {
+  await bindUpdateProgress();
+  setUpdateBusyUi(true, t('settings.updates.applying'));
+  appendUpdateLog(['———', t('settings.updates.applying')]);
+  try {
+    const res = await invoke<UpdateApplyDto>('update_apply');
+    appendUpdateLog([`Neue Version ${res.version} — installiert, starte neu …`]);
+    await invoke('update_relaunch_current');
+  } catch (e) {
+    appendUpdateLog([e instanceof Error ? e.message : String(e)]);
+    throw e;
+  } finally {
+    setUpdateBusyUi(false);
+    await refreshUpdateStatus();
+  }
+}
+
 async function runUpdateCheck(opts: { silent: boolean }): Promise<void> {
   if (!isTauri() || updateBusy) return;
   setUpdateBusyUi(true, t('settings.updates.checking'));
@@ -1096,6 +1113,11 @@ async function runUpdateCheck(opts: { silent: boolean }): Promise<void> {
     setUpdateBusyUi(false);
     const st = await refreshUpdateStatus();
     if (st) paintUpdateStatus(st, res.ahead);
+    // Jedes verfügbare Update sofort installieren (nicht nur anzeigen)
+    if (res.ahead > 0 && !updateBusy) {
+      appendUpdateLog([t('settings.updates.autoApply')]);
+      await runUpdateApply();
+    }
   } catch (e) {
     appendUpdateLog([e instanceof Error ? e.message : String(e)]);
     setUpdateBusyUi(false);
@@ -1135,20 +1157,7 @@ updateCheckBtn.onclick = () =>
 updateApplyBtn.onclick = () =>
   run(async () => {
     if (updateBusy) return;
-    await bindUpdateProgress();
-    setUpdateBusyUi(true, t('settings.updates.applying'));
-    appendUpdateLog(['———', t('settings.updates.applying')]);
-    try {
-      const res = await invoke<UpdateApplyDto>('update_apply');
-      appendUpdateLog([`Neue Version ${res.version} — starte current …`]);
-      await invoke('update_relaunch_current');
-    } catch (e) {
-      appendUpdateLog([e instanceof Error ? e.message : String(e)]);
-      throw e;
-    } finally {
-      setUpdateBusyUi(false);
-      await refreshUpdateStatus();
-    }
+    await runUpdateApply();
   });
 
 updateRollbackBtn.onclick = () =>

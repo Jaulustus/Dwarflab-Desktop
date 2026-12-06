@@ -699,6 +699,70 @@ fn find_built_exe(app_dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+#[cfg(windows)]
+fn find_built_msi(app_dir: &Path) -> Result<PathBuf, String> {
+    let dir = app_dir
+        .join("src-tauri")
+        .join("target")
+        .join("release")
+        .join("bundle")
+        .join("msi");
+    if !dir.is_dir() {
+        return Err(format!("MSI-Ordner fehlt: {}", dir.display()));
+    }
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("msi"))
+            .unwrap_or(false)
+        {
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            files.push((modified, path));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+        .pop()
+        .map(|(_, p)| p)
+        .ok_or_else(|| format!("Keine MSI in {}", dir.display()))
+}
+
+/// Systemweite Installation der gebauten MSI (Program Files + Apps & Features).
+#[cfg(windows)]
+fn install_msi_system(msi: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    let msi_ps = msi.display().to_string().replace('\'', "''");
+    log.push(format!("MSI installieren: {}", msi.display()));
+    let elevate = format!(
+        r#"Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command','$msi=''{msi_ps}'';$pfDir=''C:\Program Files\Dwarf Desktop'';$pf=Join-Path $pfDir ''dwarf-control.exe''; if (Test-Path -LiteralPath $pf) {{ Rename-Item -LiteralPath $pf -NewName (''dwarf-control.exe.'' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + ''.old'') -Force -ErrorAction SilentlyContinue }}; $p=Start-Process -FilePath msiexec.exe -ArgumentList @(''/i'',$msi,''/qn'',''/norestart'') -Wait -PassThru; Get-ChildItem -LiteralPath $pfDir -Filter ''*.old'' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ exit $p.ExitCode }}; Write-Output (''msiexec:'' + $p.ExitCode)'"#
+    );
+    match run_capture(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", &elevate],
+        None,
+    ) {
+        Ok((0, out)) => {
+            let code = out
+                .lines()
+                .find_map(|l| l.strip_prefix("msiexec:"))
+                .unwrap_or("0");
+            log.push(format!("MSI-Installation ok (msiexec {code})."));
+            Ok(())
+        }
+        Ok((code, out)) => Err(format!(
+            "MSI-Installation fehlgeschlagen (exit {code}): {}",
+            out.trim()
+        )),
+        Err(e) => Err(format!("MSI-Installation fehlgeschlagen: {e}")),
+    }
+}
+
 fn install_build_to_current(app_dir: &Path, log: &mut Vec<String>) -> Result<PathBuf, String> {
     let exe_src = find_built_exe(app_dir)?;
     let cur = current_dir()?;
@@ -953,20 +1017,49 @@ pub fn apply(mut on_progress: impl FnMut(&str)) -> Result<UpdateApplyResult, Str
     }
     let version = read_pkg_version(&app_dir);
     write_last_check(now_unix());
+
+    #[cfg(windows)]
+    {
+        progress_phase(
+            &mut on_progress,
+            &mut log,
+            "⑧ Neue Version systemweit installieren (MSI, UAC) …",
+        );
+        let msi_at = log.len();
+        match find_built_msi(&app_dir) {
+            Ok(msi) => match install_msi_system(&msi, &mut log) {
+                Ok(()) => {}
+                Err(e) => {
+                    log.push(e);
+                    log.push("Fallback: Exe nach Program Files kopieren …".into());
+                    publish_windows_install_elevated(&version, &exe, &mut log);
+                }
+            },
+            Err(e) => {
+                log.push(e);
+                log.push("Keine MSI — Fallback Program-Files-Kopie …".into());
+                publish_windows_install_elevated(&version, &exe, &mut log);
+            }
+        }
+        for line in &log[msi_at..] {
+            on_progress(line);
+        }
+    }
+
     progress_phase(
         &mut on_progress,
         &mut log,
-        "⑧ Startmenü / Windows-Version auf current legen …",
+        "⑨ Startmenü auf aktuelle Version legen …",
     );
     let meta_at = log.len();
-    publish_windows_install_elevated(&version, &exe, &mut log);
+    publish_windows_install(&version, &exe, &mut log);
     for line in &log[meta_at..] {
         on_progress(line);
     }
     progress_phase(
         &mut on_progress,
         &mut log,
-        &format!("Fertig. Version {version}"),
+        &format!("Fertig. Version {version} ist installiert."),
     );
 
     Ok(UpdateApplyResult {
