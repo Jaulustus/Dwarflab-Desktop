@@ -1,5 +1,6 @@
 # Fremde Referenzprojekte (nur lokal zum Nachlesen, eigene Repos)
 referenzen/
+tools/
 
 # Abhängigkeiten
 node_modules/
