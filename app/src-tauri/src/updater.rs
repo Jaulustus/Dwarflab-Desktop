@@ -699,27 +699,24 @@ fn find_built_exe(app_dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-#[cfg(windows)]
-fn find_built_msi(app_dir: &Path) -> Result<PathBuf, String> {
-    let dir = app_dir
+fn bundle_dir(app_dir: &Path, kind: &str) -> PathBuf {
+    app_dir
         .join("src-tauri")
         .join("target")
         .join("release")
         .join("bundle")
-        .join("msi");
+        .join(kind)
+}
+
+fn newest_bundle_entry(dir: &Path, pred: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     if !dir.is_dir() {
-        return Err(format!("MSI-Ordner fehlt: {}", dir.display()));
+        return Err(format!("Bundle-Ordner fehlt: {}", dir.display()));
     }
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("msi"))
-            .unwrap_or(false)
-        {
+        if pred(&path) {
             let modified = entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -731,7 +728,22 @@ fn find_built_msi(app_dir: &Path) -> Result<PathBuf, String> {
     files
         .pop()
         .map(|(_, p)| p)
-        .ok_or_else(|| format!("Keine MSI in {}", dir.display()))
+        .ok_or_else(|| format!("Kein passendes Artefakt in {}", dir.display()))
+}
+
+fn newest_bundle_file(dir: &Path, ext: &str) -> Result<PathBuf, String> {
+    newest_bundle_entry(dir, |p| {
+        p.is_file()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case(ext))
+                .unwrap_or(false)
+    })
+}
+
+#[cfg(windows)]
+fn find_built_msi(app_dir: &Path) -> Result<PathBuf, String> {
+    newest_bundle_file(&bundle_dir(app_dir, "msi"), "msi")
 }
 
 /// Systemweite Installation der gebauten MSI (Program Files + Apps & Features).
@@ -760,6 +772,190 @@ fn install_msi_system(msi: &Path, log: &mut Vec<String>) -> Result<(), String> {
             out.trim()
         )),
         Err(e) => Err(format!("MSI-Installation fehlgeschlagen: {e}")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn find_built_macos_app(app_dir: &Path) -> Result<PathBuf, String> {
+    newest_bundle_entry(&bundle_dir(app_dir, "macos"), |p| {
+        p.is_dir()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("app"))
+                .unwrap_or(false)
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos_app(app_bundle: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    log.push(format!("macOS-App installieren: {}", app_bundle.display()));
+    let src = app_bundle.display().to_string();
+    let src_q = src.replace('\'', "'\\''");
+
+    // 1) Systemweit /Applications (Admin-Dialog)
+    let osa = format!(
+        r#"do shell script "rm -rf '/Applications/Dwarf Desktop.app' && cp -R '{src_q}' '/Applications/Dwarf Desktop.app' && xattr -dr com.apple.quarantine '/Applications/Dwarf Desktop.app' || true" with administrator privileges"#
+    );
+    match run_capture("osascript", &["-e", &osa], None) {
+        Ok((0, _)) => {
+            log.push("Installiert nach /Applications/Dwarf Desktop.app".into());
+            return Ok(());
+        }
+        Ok((_, out)) => log.push(format!("/Applications fehlgeschlagen: {}", out.trim())),
+        Err(e) => log.push(format!("/Applications fehlgeschlagen: {e}")),
+    }
+
+    // 2) Fallback: ~/Applications (ohne Admin)
+    let home = dirs::home_dir().ok_or("Home-Verzeichnis nicht gefunden")?;
+    let user_apps = home.join("Applications");
+    fs::create_dir_all(&user_apps).map_err(|e| e.to_string())?;
+    let dest = user_apps.join("Dwarf Desktop.app");
+    if dest.exists() {
+        fs::remove_dir_all(&dest).map_err(|e| format!("Alte App entfernen: {e}"))?;
+    }
+    copy_dir_recursive(app_bundle, &dest).map_err(|e| format!("App kopieren: {e}"))?;
+    let _ = run_capture(
+        "xattr",
+        &["-dr", "com.apple.quarantine", &dest.display().to_string()],
+        None,
+    );
+    log.push(format!("Installiert nach {}", dest.display()));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn find_built_deb(app_dir: &Path) -> Result<PathBuf, String> {
+    newest_bundle_file(&bundle_dir(app_dir, "deb"), "deb")
+}
+
+#[cfg(target_os = "linux")]
+fn find_built_appimage(app_dir: &Path) -> Result<PathBuf, String> {
+    newest_bundle_entry(&bundle_dir(app_dir, "appimage"), |p| {
+        p.is_file()
+            && p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.to_ascii_lowercase().ends_with(".appimage"))
+                .unwrap_or(false)
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn install_linux_deb(deb: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    log.push(format!(".deb installieren: {}", deb.display()));
+    let deb_s = deb.display().to_string();
+    // pkexec zeigt grafischen Auth-Dialog; sudo -n nur wenn NOPASSWD
+    for (cmd, args) in [
+        ("pkexec", vec!["dpkg", "-i", deb_s.as_str()]),
+        ("sudo", vec!["-n", "dpkg", "-i", deb_s.as_str()]),
+    ] {
+        if !which_ok(cmd) {
+            continue;
+        }
+        match run_capture(cmd, args.as_slice(), None) {
+            Ok((0, _)) => {
+                log.push(format!("dpkg-Installation ok ({cmd})."));
+                return Ok(());
+            }
+            Ok((code, out)) => log.push(format!("{cmd} dpkg exit {code}: {}", out.trim())),
+            Err(e) => log.push(format!("{cmd} dpkg: {e}")),
+        }
+    }
+    Err("deb-Installation braucht pkexec/sudo (abgelehnt oder fehlend).".into())
+}
+
+#[cfg(target_os = "linux")]
+fn install_linux_appimage(appimage: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    log.push(format!("AppImage installieren: {}", appimage.display()));
+    let home = dirs::home_dir().ok_or("Home-Verzeichnis nicht gefunden")?;
+    let bin_dir = home.join(".local").join("bin");
+    fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    let dest = bin_dir.join("dwarf-desktop.AppImage");
+    fs::copy(appimage, &dest).map_err(|e| format!("AppImage kopieren: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&dest)
+            .map_err(|e| e.to_string())?
+            .permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&dest, perms).map_err(|e| e.to_string())?;
+    }
+    let apps = home.join(".local").join("share").join("applications");
+    fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
+    let desktop = apps.join("dwarf-desktop.desktop");
+    let body = format!(
+        "[Desktop Entry]\nType=Application\nName=Dwarf Desktop\nExec=\"{}\"\nIcon=dwarf-desktop\nTerminal=false\nCategories=Utility;\n",
+        dest.display()
+    );
+    fs::write(&desktop, body).map_err(|e| e.to_string())?;
+    let _ = run_capture(
+        "update-desktop-database",
+        &[&apps.display().to_string()],
+        None,
+    );
+    log.push(format!(
+        "AppImage + Desktop-Eintrag: {} / {}",
+        dest.display(),
+        desktop.display()
+    ));
+    Ok(())
+}
+
+/// Platform-Installer: Windows MSI, macOS .app, Linux .deb/AppImage.
+fn install_system_update(
+    app_dir: &Path,
+    version: &str,
+    exe: &Path,
+    log: &mut Vec<String>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        match find_built_msi(app_dir) {
+            Ok(msi) => match install_msi_system(&msi, log) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    log.push(e);
+                    log.push("Fallback: Exe nach Program Files kopieren …".into());
+                    publish_windows_install_elevated(version, exe, log);
+                    return Ok(());
+                }
+            },
+            Err(e) => {
+                log.push(e);
+                log.push("Keine MSI — Fallback Program-Files-Kopie …".into());
+                publish_windows_install_elevated(version, exe, log);
+                return Ok(());
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (version, exe);
+        let app = find_built_macos_app(app_dir)?;
+        return install_macos_app(&app, log);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (version, exe);
+        if let Ok(deb) = find_built_deb(app_dir) {
+            match install_linux_deb(&deb, log) {
+                Ok(()) => return Ok(()),
+                Err(e) => log.push(e),
+            }
+        } else {
+            log.push("Kein .deb gefunden — versuche AppImage …".into());
+        }
+        let appimage = find_built_appimage(app_dir)?;
+        return install_linux_appimage(&appimage, log);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (app_dir, version, exe);
+        log.push("Kein System-Installer für diese Plattform.".into());
+        Ok(())
     }
 }
 
@@ -1018,38 +1214,23 @@ pub fn apply(mut on_progress: impl FnMut(&str)) -> Result<UpdateApplyResult, Str
     let version = read_pkg_version(&app_dir);
     write_last_check(now_unix());
 
-    #[cfg(windows)]
-    {
-        progress_phase(
-            &mut on_progress,
-            &mut log,
-            "⑧ Neue Version systemweit installieren (MSI, UAC) …",
-        );
-        let msi_at = log.len();
-        match find_built_msi(&app_dir) {
-            Ok(msi) => match install_msi_system(&msi, &mut log) {
-                Ok(()) => {}
-                Err(e) => {
-                    log.push(e);
-                    log.push("Fallback: Exe nach Program Files kopieren …".into());
-                    publish_windows_install_elevated(&version, &exe, &mut log);
-                }
-            },
-            Err(e) => {
-                log.push(e);
-                log.push("Keine MSI — Fallback Program-Files-Kopie …".into());
-                publish_windows_install_elevated(&version, &exe, &mut log);
-            }
-        }
-        for line in &log[msi_at..] {
-            on_progress(line);
-        }
+    progress_phase(
+        &mut on_progress,
+        &mut log,
+        "⑧ Neue Version systemweit installieren …",
+    );
+    let sys_at = log.len();
+    if let Err(e) = install_system_update(&app_dir, &version, &exe, &mut log) {
+        log.push(format!("System-Installation: {e}"));
+    }
+    for line in &log[sys_at..] {
+        on_progress(line);
     }
 
     progress_phase(
         &mut on_progress,
         &mut log,
-        "⑨ Startmenü auf aktuelle Version legen …",
+        "⑨ Verknüpfungen / Desktop-Eintrag aktualisieren …",
     );
     let meta_at = log.len();
     publish_windows_install(&version, &exe, &mut log);

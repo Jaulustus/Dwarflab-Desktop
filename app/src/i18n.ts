@@ -61,7 +61,7 @@ const STRINGS = {
     'settings.hint': 'Änderungen werden lokal gespeichert.',
     'settings.updates': 'Updates',
     'settings.updates.hint':
-      'Jedes Update wird gebaut und als neue Version installiert (MSI/Program Files + current/). previous/ hält eine Kopie für Rollback.',
+      'Jedes Update wird gebaut und systemweit installiert: Windows MSI, macOS /Applications, Linux .deb/AppImage — plus current/. previous/ nur für Rollback.',
     'settings.updates.unknown': 'Status unbekannt',
     'settings.updates.current': 'Aktuell',
     'settings.updates.available': '{n} Commit(s) verfügbar',
@@ -199,7 +199,7 @@ const STRINGS = {
     'settings.hint': 'Changes are saved locally.',
     'settings.updates': 'Updates',
     'settings.updates.hint':
-      'Every update is built and installed as the new version (MSI/Program Files + current/). previous/ keeps one copy for rollback.',
+      'Every update is built and installed system-wide: Windows MSI, macOS /Applications, Linux .deb/AppImage — plus current/. previous/ only for rollback.',
     'settings.updates.unknown': 'Status unknown',
     'settings.updates.current': 'Up to date',
     'settings.updates.available': '{n} commit(s) available',
